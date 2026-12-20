@@ -1,0 +1,76 @@
+"""
+brand/tokens.py - colours, font, sizes and safe-area numbers for PayWise India videos.
+
+No Manim import here, so the audio, subtitle and assembly scripts can use it too.
+"""
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+FONT_DIR = ROOT / "assets" / "fonts"
+
+# --- Colours: PayWise India dark mode (from the site's app/src/styles.css) ---
+BG = "#0f1020"
+SURFACE = "#181a2e"
+SURFACE_2 = "#20233a"
+BORDER = "#2c3050"
+TEXT = "#e8e9f5"
+MUTED = "#a3a7c4"
+TEAL = "#2dd4bf"      # the new rule, mechanics, links
+AMBER = "#fbbf24"     # key numbers, employer cost
+CORAL = "#f87171"     # the old rule, warnings
+INDIGO = "#8b8bff"    # strategy
+GREEN = "#34d399"     # good outcomes, net pay
+VIOLET = "#b9a2ff"    # outside payroll
+
+# --- Brand text ---
+FONT = "Plus Jakarta Sans"
+BRAND_NAME = "PayWise India"
+BRAND_URL = "paywiseindia.vercel.app"
+TAGLINE = "Compensation, wages and payroll in India, end to end."
+
+# --- Frame geometry (vertical): 1080 x 1920 px = 9 x 16 Manim units ---
+FRAME_W, FRAME_H = 9.0, 16.0
+PX_PER_UNIT = 120
+UNSAFE_TOP_PX, UNSAFE_BOTTOM_PX = 250, 400          # where YouTube/Instagram draw their buttons
+SAFE_TOP_Y = FRAME_H / 2 - UNSAFE_TOP_PX / PX_PER_UNIT          # 5.92
+SAFE_BOTTOM_Y = -FRAME_H / 2 + UNSAFE_BOTTOM_PX / PX_PER_UNIT   # -4.67
+SIDE_MARGIN = 0.5
+CONTENT_W = FRAME_W - 2 * SIDE_MARGIN                              # 8.0 units wide
+CONTENT_TOP_Y = 5.0          # below the corner mark
+CONTENT_BOTTOM_Y = -2.4      # above the burned-in subtitles (two lines of 72 px)
+
+# --- Text sizes (Manim font_size). Calibrated on the smoke-test render. ---
+TITLE_SIZE = 64
+BODY_SIZE = 44
+SMALL_SIZE = 30
+NUMBER_SIZE = 110
+
+# --- Burned-in subtitles (pixels; used by pipeline/subtitles.py to write the .ass file) ---
+SUB_FONT_PX = 72
+SUB_MARGIN_V_PX = 480        # from the bottom edge up to the subtitle block (keeps it out of the unsafe zone)
+SUB_MARGIN_SIDE_PX = 80
+SUB_MAX_WORDS = 6
+SUB_TEXT = TEXT
+SUB_OUTLINE = BG
+SUB_HIGHLIGHT = AMBER
+
+# --- Timing ---
+SCENE_GAP_SEC = 0.3          # breath between scenes, applied to audio and video alike
+
+
+def inr(n: float, decimals: int = 0) -> str:
+    """Format a number the Indian way with a rupee sign: 140845 -> '₹1,40,845'."""
+    n = round(float(n), decimals)
+    neg = n < 0
+    whole, _, frac = f"{abs(n):.{decimals}f}".partition(".")
+    if len(whole) > 3:
+        head, tail = whole[:-3], whole[-3:]
+        parts = []
+        while len(head) > 2:
+            parts.insert(0, head[-2:])
+            head = head[:-2]
+        if head:
+            parts.insert(0, head)
+        whole = ",".join(parts + [tail])
+    out = "₹" + whole + (("." + frac) if decimals else "")
+    return ("-" if neg else "") + out

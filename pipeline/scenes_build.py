@@ -1,0 +1,96 @@
+r"""
+pipeline/scenes_build.py - write videos/<id>/scenes.py from the storyboard, so no scene code is hand-written.
+
+Each storyboard scene names a template from brand/brand.py and gives its content as data:
+  title_card  {title, subtitle?, t2c?, accent?}
+  bullets     {heading?, items, t2c?}
+  big_number  {value, label?, caption?}
+  old_vs_new  {old, new, old_label?, new_label?}
+  formula     {steps, t2c?, highlight_last?}
+  two_column  {left_title, left_lines, right_title, right_lines, left_color?, right_color?}
+  bar_chart   {labels, values, title?, colors?, unit? ("lakh" shows 18 as ₹18L)}
+  outro       {}
+Colour names are brand names: TEAL, AMBER, CORAL, INDIGO, GREEN, TEXT, MUTED.
+
+Usage:
+  python pipeline/scenes_build.py videos/003-slug
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+from pipeline.common import load_storyboard, log, rel, scene_class_name, video_dir
+
+COLOURS = {"TEAL", "AMBER", "CORAL", "INDIGO", "GREEN", "TEXT", "MUTED"}
+TEMPLATES = {
+    "title_card": ("title_card", ["title", "subtitle", "accent", "t2c"]),
+    "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c"]),
+    "big_number": ("big_number", ["value", "label", "caption", "start", "color"]),
+    "old_vs_new": ("old_vs_new", ["old", "new", "old_label", "new_label", "hold"]),
+    "formula": ("formula_build", ["steps", "highlight_last", "t2c"]),
+    "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color"]),
+    "bar_chart": ("bar_chart", ["labels", "values", "title", "colors", "max_height"]),
+    "outro": ("outro", []),
+}
+
+HEADER = '''"""Built by pipeline/scenes_build.py from storyboard.json. Do not edit by hand; edit the storyboard."""
+import sys
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from brand.brand import *  # noqa
+from pipeline.common import load_storyboard
+
+SB = load_storyboard(Path(__file__).parent)
+D = {s["id"]: s["duration_sec"] for s in SB["scenes"]}
+
+
+def lakh(v):
+    return f"\\u20b9{v:g}L"
+'''
+
+
+def value(v):
+    """Python source for a content value; brand colour names become the colour constants."""
+    if isinstance(v, str) and v in COLOURS:
+        return v
+    if isinstance(v, list):
+        return "[" + ", ".join(value(x) for x in v) + "]"
+    if isinstance(v, dict):
+        return "{" + ", ".join(f"{k!r}: {value(x)}" for k, x in v.items()) + "}"
+    return repr(v)
+
+
+def scene_source(scene: dict) -> str:
+    t = scene.get("template")
+    if t not in TEMPLATES:
+        sys.exit(f"{scene['id']}: unknown template '{t}'. Use one of: {', '.join(TEMPLATES)}")
+    func, allowed = TEMPLATES[t]
+    content = scene.get("content") or {}
+    extra = set(content) - set(allowed) - {"unit"}
+    if extra:
+        sys.exit(f"{scene['id']}: template '{t}' does not take: {', '.join(sorted(extra))}")
+    args = [f"{k}={value(v)}" for k, v in content.items() if k != "unit"]
+    if t == "bar_chart" and content.get("unit") == "lakh":
+        args.append("fmt=lakh")
+    args.append(f"duration=D[{scene['id']!r}]")
+    return f"\n\nclass {scene_class_name(scene['id'])}(BrandScene):\n    def construct(self):\n        {func}(self, {', '.join(args)})\n"
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("video")
+    args = ap.parse_args()
+    vdir = video_dir(args.video)
+    sb = load_storyboard(vdir)
+    out = vdir / "scenes.py"
+    out.write_text(HEADER + "".join(scene_source(s) for s in sb["scenes"]), encoding="utf-8")
+    log(f"Wrote {rel(out)}: {len(sb['scenes'])} scenes.")
+
+
+if __name__ == "__main__":
+    main()

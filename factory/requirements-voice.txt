@@ -1,0 +1,5 @@
+# Voice environment (Python 3.11). Chatterbox needs numpy < 2, so it lives apart from Manim.
+# torch and torchaudio come from PyTorch's CPU-only index first (much smaller download).
+chatterbox-tts==0.1.7
+faster-whisper==1.2.1
+soundfile

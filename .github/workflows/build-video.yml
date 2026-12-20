@@ -1,0 +1,68 @@
+# Builds one approved video and saves it to Drive > Video Factory > Ready > <number>.
+# Started by the approval in chat (a repository_dispatch with the video number), or by hand.
+# The public log shows only the number, step names and timings; nothing private is printed or kept here.
+name: Build video
+run-name: Build video ${{ inputs.video || github.event.client_payload.video }}
+on:
+  workflow_dispatch:
+    inputs:
+      video: {description: "Video number, e.g. 003", required: true}
+      voice: {description: "primary (Voice 4) or backup (Voice 1)", default: primary, type: choice, options: [primary, backup]}
+      draft: {description: "Quick low-quality test", type: boolean, default: false}
+  repository_dispatch:
+    types: [build-video]
+permissions:
+  contents: read
+concurrency:
+  group: build-${{ inputs.video || github.event.client_payload.video }}
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    env:
+      VIDEO: ${{ inputs.video || github.event.client_payload.video }}
+      VOICE: ${{ inputs.voice || github.event.client_payload.voice || 'primary' }}
+      DRAFT: ${{ inputs.draft && '--draft' || '' }}
+      CONTENT_DIR: ${{ github.workspace }}/private/content
+      VOICE_PYTHON: ${{ github.workspace }}/.venv-voice/bin/python
+      HF_HUB_DISABLE_PROGRESS_BARS: "1"
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      # Voice settings live only in this encrypted secret; the voice sample only in Drive.
+      VOICE_SETTINGS: ${{ secrets.VOICE_SETTINGS }}
+    steps:
+      - name: Check the video number
+        run: |
+          [[ "$VIDEO" =~ ^[0-9]{3}$ ]] || { echo "Use the video number only, e.g. 003"; exit 1; }
+      - uses: actions/checkout@v4
+      - name: Get the private content
+        uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: private
+          # The private scripts live on their own branch of the private repository.
+          ref: ${{ vars.CONTENT_BRANCH || 'factory-content' }}
+          sparse-checkout: |
+            content/videos/${{ env.VIDEO }}
+            content/music
+      - name: Tools
+        run: |
+          sudo apt-get update -qq >/dev/null
+          sudo apt-get install -y -qq ffmpeg libpango1.0-dev libcairo2-dev pkg-config >/dev/null
+      - uses: astral-sh/setup-uv@v6
+      - name: Model cache (voice and listener weights only)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: models-chatterbox-0.1.7-whisper-small.en
+      - name: Environments
+        run: |
+          uv venv -q -p 3.11 .venv-voice
+          uv pip install -q -p .venv-voice/bin/python torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -q -p .venv-voice/bin/python -r factory/requirements-voice.txt
+          uv venv -q -p 3.12 .venv
+          uv pip install -q -p .venv/bin/python -r factory/requirements-render.txt
+      - name: Build
+        run: .venv/bin/python -m factory.run build "$VIDEO" --voice "$VOICE" $DRAFT

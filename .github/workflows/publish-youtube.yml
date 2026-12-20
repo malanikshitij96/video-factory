@@ -1,0 +1,38 @@
+# After the owner approves the finished video: upload it to YouTube as private, with its caption file,
+# the synthetic-voice label and, if POST_TIME_IST is set, a publish time.
+name: Publish to YouTube
+run-name: YouTube ${{ inputs.video || github.event.client_payload.video }}
+on:
+  workflow_dispatch:
+    inputs:
+      video: {description: "Video number, e.g. 003", required: true}
+  repository_dispatch:
+    types: [publish-youtube]
+permissions:
+  contents: read
+jobs:
+  upload:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    env:
+      VIDEO: ${{ inputs.video || github.event.client_payload.video }}
+      CONTENT_DIR: ${{ github.workspace }}/private/content
+      POST_TIME_IST: ${{ vars.POST_TIME_IST }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+    steps:
+      - run: '[[ "$VIDEO" =~ ^[0-9]{3}$ ]] || { echo "Use the video number only"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: private
+          # The private scripts live on their own branch of the private repository.
+          ref: ${{ vars.CONTENT_BRANCH || 'factory-content' }}
+          sparse-checkout: content/videos/${{ env.VIDEO }}
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python -m factory.run publish-youtube "$VIDEO"

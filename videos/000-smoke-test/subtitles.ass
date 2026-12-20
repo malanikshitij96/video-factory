@@ -1,0 +1,18 @@
+[Script Info]
+ScriptType: v4.00+
+PlayResX: 1080
+PlayResY: 1920
+WrapStyle: 0
+ScaledBorderAndShadow: yes
+
+[V4+ Styles]
+Format: Name, Fontname, Fontsize, PrimaryColour, SecondaryColour, OutlineColour, BackColour, Bold, Italic, Underline, StrikeOut, ScaleX, ScaleY, Spacing, Angle, BorderStyle, Outline, Shadow, Alignment, MarginL, MarginR, MarginV, Encoding
+Style: Default,Plus Jakarta Sans,72,&H00F5E9E8,&H00FFFFFF,&H0020100F,&H80000000,-1,0,0,0,100,100,0,0,1,4,0,2,80,80,480,1
+
+[Events]
+Format: Layer, Start, End, Style, Name, MarginL, MarginR, MarginV, Effect, Text
+Dialogue: 0,0:00:00.28,0:00:01.78,Default,,0,0,0,,Under the new labour codes,
+Dialogue: 0,0:00:01.80,0:00:05.22,Default,,0,0,0,,a fixed-term employee earns gratuity after one year.
+Dialogue: 0,0:00:05.74,0:00:07.98,Default,,0,0,0,,On wages of twenty-six thousand rupees
+Dialogue: 0,0:00:08.00,0:00:09.80,Default,,0,0,0,,a month, two years of service
+Dialogue: 0,0:00:09.82,0:00:12.09,Default,,0,0,0,,earn thirty thousand rupees.

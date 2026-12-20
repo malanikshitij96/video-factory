@@ -1,0 +1,5 @@
+# Render environment (Python 3.12): animation, captions, joining, and the Drive/YouTube/Instagram calls.
+manim==0.22.1
+numpy
+soundfile
+requests

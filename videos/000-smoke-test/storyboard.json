@@ -1,0 +1,231 @@
+{
+  "video_id": "000-smoke-test",
+  "title": "Pipeline smoke test (not for publishing)",
+  "format": "vertical",
+  "voice": "af_heart",
+  "music": null,
+  "scenes": [
+    {
+      "id": "scene_01",
+      "narration": "Under the new labour codes, a fixed-term employee earns gratuity after one year.",
+      "visual_type": "text",
+      "visual_description": "Title card with the sentence; 'one year' in amber.",
+      "on_screen_text": "Fixed-term job? Gratuity after one year.",
+      "duration_sec": 5.175,
+      "audio": "audio/scene_01.wav",
+      "words": [
+        {
+          "w": "Under",
+          "ws": " ",
+          "start": 0.275,
+          "end": 0.487
+        },
+        {
+          "w": "the",
+          "ws": " ",
+          "start": 0.487,
+          "end": 0.575
+        },
+        {
+          "w": "new",
+          "ws": " ",
+          "start": 0.575,
+          "end": 0.75
+        },
+        {
+          "w": "labour",
+          "ws": " ",
+          "start": 0.75,
+          "end": 1.05
+        },
+        {
+          "w": "codes",
+          "ws": "",
+          "start": 1.05,
+          "end": 1.7
+        },
+        {
+          "w": ",",
+          "ws": " ",
+          "start": 1.7,
+          "end": 1.8
+        },
+        {
+          "w": "a",
+          "ws": " ",
+          "start": 1.8,
+          "end": 1.913
+        },
+        {
+          "w": "fixed-term",
+          "ws": " ",
+          "start": 1.913,
+          "end": 2.388
+        },
+        {
+          "w": "employee",
+          "ws": " ",
+          "start": 2.388,
+          "end": 2.95
+        },
+        {
+          "w": "earns",
+          "ws": " ",
+          "start": 2.95,
+          "end": 3.25
+        },
+        {
+          "w": "gratuity",
+          "ws": " ",
+          "start": 3.25,
+          "end": 3.888
+        },
+        {
+          "w": "after",
+          "ws": " ",
+          "start": 3.888,
+          "end": 4.175
+        },
+        {
+          "w": "one",
+          "ws": " ",
+          "start": 4.175,
+          "end": 4.4
+        },
+        {
+          "w": "year",
+          "ws": "",
+          "start": 4.4,
+          "end": 4.925
+        },
+        {
+          "w": ".",
+          "ws": "",
+          "start": 4.925,
+          "end": 5.075
+        }
+      ],
+      "narration_hash": "310b46b23b01"
+    },
+    {
+      "id": "scene_02",
+      "narration": "On wages of twenty-six thousand rupees a month, two years of service earn thirty thousand rupees.",
+      "visual_type": "counter",
+      "visual_description": "Counter runs from zero to 30,000.",
+      "on_screen_text": "₹30,000",
+      "duration_sec": 6.575,
+      "audio": "audio/scene_02.wav",
+      "words": [
+        {
+          "w": "On",
+          "ws": " ",
+          "start": 0.275,
+          "end": 0.45
+        },
+        {
+          "w": "wages",
+          "ws": " ",
+          "start": 0.45,
+          "end": 0.875
+        },
+        {
+          "w": "of",
+          "ws": " ",
+          "start": 0.875,
+          "end": 1.0
+        },
+        {
+          "w": "twenty-six",
+          "ws": " ",
+          "start": 1.0,
+          "end": 1.688
+        },
+        {
+          "w": "thousand",
+          "ws": " ",
+          "start": 1.688,
+          "end": 2.125
+        },
+        {
+          "w": "rupees",
+          "ws": " ",
+          "start": 2.125,
+          "end": 2.538
+        },
+        {
+          "w": "a",
+          "ws": " ",
+          "start": 2.538,
+          "end": 2.6
+        },
+        {
+          "w": "month",
+          "ws": "",
+          "start": 2.6,
+          "end": 3.2
+        },
+        {
+          "w": ",",
+          "ws": " ",
+          "start": 3.2,
+          "end": 3.337
+        },
+        {
+          "w": "two",
+          "ws": " ",
+          "start": 3.337,
+          "end": 3.55
+        },
+        {
+          "w": "years",
+          "ws": " ",
+          "start": 3.55,
+          "end": 3.812
+        },
+        {
+          "w": "of",
+          "ws": " ",
+          "start": 3.812,
+          "end": 3.9
+        },
+        {
+          "w": "service",
+          "ws": " ",
+          "start": 3.9,
+          "end": 4.35
+        },
+        {
+          "w": "earn",
+          "ws": " ",
+          "start": 4.35,
+          "end": 4.675
+        },
+        {
+          "w": "thirty",
+          "ws": " ",
+          "start": 4.675,
+          "end": 5.088
+        },
+        {
+          "w": "thousand",
+          "ws": " ",
+          "start": 5.088,
+          "end": 5.5
+        },
+        {
+          "w": "rupees",
+          "ws": "",
+          "start": 5.5,
+          "end": 6.325
+        },
+        {
+          "w": ".",
+          "ws": "",
+          "start": 6.325,
+          "end": 6.475
+        }
+      ],
+      "narration_hash": "d87029ccedf0"
+    }
+  ]
+}

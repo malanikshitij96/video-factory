@@ -1,0 +1,16 @@
+# Python packages for the video pipeline. Install into the project environment with:
+#   uv venv --python 3.12 .venv
+#   uv pip install --python .venv\Scripts\python.exe -r requirements.txt
+# Versions pinned on 16 Nov 2026 after the first working install.
+av==19.0.2
+ctranslate2==4.9.0
+espeakng-loader==0.2.4
+faster-whisper==1.2.1
+kokoro==0.9.4
+manim==0.22.1
+manimpango==0.7.1
+misaki==0.9.4
+numpy==2.5.4
+onnxruntime==1.32.0
+soundfile==0.14.0
+torch==2.15.0

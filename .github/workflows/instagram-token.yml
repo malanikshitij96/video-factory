@@ -1,0 +1,21 @@
+# Instagram sign-in tokens last 60 days. This renews it on the 1st of each month and saves it back
+# as the IG_ACCESS_TOKEN secret (needs a SECRETS_TOKEN that may write this repository's secrets).
+name: Renew Instagram sign-in
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "17 3 1 * *"
+permissions:
+  contents: read
+jobs:
+  renew:
+    runs-on: ubuntu-latest
+    env:
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      GH_TOKEN: ${{ secrets.SECRETS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python -m factory.run refresh-instagram-token

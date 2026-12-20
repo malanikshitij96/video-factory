@@ -1,0 +1,283 @@
+r"""
+factory/run.py - the steps GitHub runs. Everything private (scripts, voice sample, music, videos)
+comes from the private content repository or Drive and goes back to Drive; GitHub's public log
+shows only the video number, step names and timings.
+
+  python -m factory.run build 003                         build the video, save it to Drive/Ready/<id>
+  python -m factory.run publish-youtube 003                     after the owner approves: private upload + captions
+  python -m factory.run post-instagram                    post the next approved video as a Reel
+  python -m factory.run refresh-instagram-token           print nothing; save a fresh token as a secret
+
+Environment (GitHub secrets): CONTENT_DIR (checkout of the private repo), GOOGLE_*, IG_*, POST_TIME_IST
+(e.g. 18:23; empty = no publish time, the owner taps Public in YouTube Studio).
+"""
+from __future__ import annotations
+
+import datetime as dt
+import json
+import os
+import shutil
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT))
+
+from factory import google_api as g  # noqa: E402
+
+LOGS = ROOT / "logs" / "factory"
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+STATE = ["ready", "approved", "youtube", "instagram"]
+
+
+def say(msg: str) -> None:
+    """The only thing that reaches GitHub's public log: step names, numbers and timings."""
+    print(msg, flush=True)
+
+
+def step(name: str, cmd: list[str], log_name: str) -> None:
+    """Run one step with its own output kept in a private log file (it can contain script words)."""
+    LOGS.mkdir(parents=True, exist_ok=True)
+    t = time.time()
+    with open(LOGS / f"{log_name}.log", "w", encoding="utf-8") as f:
+        code = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
+    say(f"  {name}: {'ok' if code == 0 else 'FAILED'} in {(time.time() - t) / 60:.1f} min")
+    if code:
+        raise StepFailed(name)
+
+
+class StepFailed(Exception):
+    pass
+
+
+def content_dir() -> Path:
+    p = Path(os.environ.get("CONTENT_DIR", ROOT / "content"))
+    if not p.is_dir():
+        raise SystemExit("The private content folder isn't there. Check the CONTENT_TOKEN secret.")
+    return p
+
+
+def factory_folders() -> dict:
+    root = g.drive_folder("Video Factory")
+    return {"root": root, "ready": g.drive_folder("Ready", root), "posted": g.drive_folder("Posted", root)}
+
+
+def video_folder(vid: str, f: dict) -> tuple[str, str]:
+    """Find the video's Drive folder in Ready or Posted; return (folder id, parent id)."""
+    for key in ("ready", "posted"):
+        hit = g.drive_find(vid, f[key], folder=True)
+        if hit:
+            return hit["id"], f[key]
+    raise SystemExit(f"Video {vid} isn't in Drive yet. Build it first.")
+
+
+def read_state(folder: str) -> dict:
+    f = g.drive_find("state.json", folder)
+    if not f:
+        return {}
+    p = LOGS / "state.json"
+    LOGS.mkdir(parents=True, exist_ok=True)
+    return json.loads(g.drive_download(f["id"], p).read_text(encoding="utf-8"))
+
+
+def write_state(folder: str, state: dict) -> None:
+    p = LOGS / "state.json"
+    p.write_text(json.dumps(state, indent=1), encoding="utf-8")
+    g.drive_upload(p, folder, "state.json", "application/json")
+
+
+# ----------------------------------------------------------------------------- voice
+def fetch_voice() -> Path:
+    """Put the voice sample and its settings in a private temporary folder for the voice step only.
+    They are never in either GitHub repository: the settings come from the encrypted VOICE_SETTINGS
+    secret, and the sample from Drive > Video Factory > Voice (uploaded once with setup/upload_voice.py)."""
+    import tempfile
+    raw = os.environ.get("VOICE_SETTINGS", "")
+    if not raw:
+        raise SystemExit("The VOICE_SETTINGS secret is missing. See setup/SETUP.md, step 4.")
+    d = Path(tempfile.mkdtemp(prefix="v-", dir=os.environ.get("RUNNER_TEMP")))
+    os.chmod(d, 0o700)
+    (d / "settings.json").write_text(raw, encoding="utf-8")
+    root = g.drive_folder("Video Factory")
+    voice_folder = g.drive_find("Voice", root, folder=True)
+    ref = g.drive_find("reference.wav", voice_folder["id"]) if voice_folder else None
+    if not ref:
+        shutil.rmtree(d, ignore_errors=True)
+        raise SystemExit("The voice sample isn't in Drive > Video Factory > Voice. See setup/SETUP.md, step 4.")
+    g.drive_download(ref["id"], d / "reference.wav")
+    return d
+
+
+# ----------------------------------------------------------------------------- build
+def build(vid: str, voice: str | None, draft: bool) -> None:
+    say(f"Building video {vid}")
+    src = content_dir() / "videos" / vid
+    if not (src / "storyboard.json").exists():
+        raise SystemExit(f"Video {vid} has no approved storyboard in the content repository.")
+    vdir = ROOT / "videos" / vid
+    vdir.mkdir(parents=True, exist_ok=True)
+    for item in src.iterdir():
+        dest = vdir / item.name
+        if item.is_dir():
+            shutil.copytree(item, dest, dirs_exist_ok=True)
+        else:
+            shutil.copy2(item, dest)
+    music_src = content_dir() / "music"
+    if music_src.is_dir():
+        shutil.copytree(music_src, ROOT / "assets" / "music", dirs_exist_ok=True)
+    py = sys.executable
+    q = [] if draft else ["--final"]
+    t0 = time.time()
+    try:
+        step("scenes", [py, "pipeline/scenes_build.py", str(vdir)], "1_scenes")
+        vpy = os.environ.get("VOICE_PYTHON", py)  # the voice needs its own environment (older numpy)
+        vdir_voice = fetch_voice()
+        try:
+            step("voice", [vpy, "pipeline/voice_clone.py", str(vdir), "--voice-dir", str(vdir_voice),
+                           *(["--voice", voice] if voice else [])], "2_voice")
+        finally:
+            shutil.rmtree(vdir_voice, ignore_errors=True)  # the voice sample never outlives this step
+        step("animation", [py, "pipeline/render.py", str(vdir), *q], "3_render")
+        step("captions and joining", [py, "pipeline/assemble.py", str(vdir), *q], "4_assemble")
+    finally:
+        # Save the private logs and whatever exists to Drive, even when a step failed.
+        f = factory_folders()
+        folder = g.drive_folder(vid, f["ready"])
+        logs = shutil.make_archive(str(LOGS.parent / f"{vid}-logs"), "zip", LOGS)
+        g.drive_upload(Path(logs), folder, "build-logs.zip", "application/zip")
+    final = vdir / "final" / ("draft_vertical.mp4" if draft else "final_vertical.mp4")
+    checks = quality_checks(vdir, final)
+    g.drive_upload(final, folder, f"{vid}.mp4", "video/mp4")
+    for name in ("subtitles.srt", "storyboard.json"):
+        if (vdir / name).exists():
+            g.drive_upload(vdir / name, folder, name, "text/plain")
+    (LOGS / "checks.json").write_text(json.dumps(checks, indent=1), encoding="utf-8")
+    g.drive_upload(LOGS / "checks.json", folder, "checks.json", "application/json")
+    write_state(folder, {"status": "ready", "built": dt.datetime.now(IST).isoformat(timespec="minutes"), **checks})
+    say(f"Done in {(time.time() - t0) / 60:.1f} min: video {vid} is in Drive > Video Factory > Ready.")
+    say(f"  length {checks['length_sec']}s, loudness {checks['loudness_lufs']} LUFS, "
+        f"voice {checks['voice_speed']}, scenes to hear again: {checks['scenes_to_check'] or 'none'}")
+
+
+def quality_checks(vdir: Path, final: Path) -> dict:
+    """Measured checks that need no one watching. Numbers only, safe for the public log."""
+    out = subprocess.run(["ffmpeg", "-hide_banner", "-nostats", "-i", str(final), "-af", "ebur128", "-f", "null", "-"],
+                         capture_output=True, text=True).stderr
+    lufs = None
+    for line in out.splitlines()[::-1]:
+        if line.strip().startswith("I:"):
+            lufs = float(line.split()[1])
+            break
+    dur = float(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0",
+                                str(final)], capture_output=True, text=True).stdout.strip() or 0)
+    sb = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8"))
+    flagged = [s["id"] for s in sb["scenes"] if s.get("voice_check", {}).get("words_off", 0) > 0.15]
+    speed = "unknown"
+    vlog = LOGS / "2_voice.log"
+    if vlog.exists():
+        for line in vlog.read_text(encoding="utf-8").splitlines():
+            if line.startswith("Voice done:"):
+                speed = line.split("(")[-1].rstrip(").")
+    return {"length_sec": round(dur, 1), "loudness_lufs": lufs, "scenes_to_check": flagged, "voice_speed": speed}
+
+
+# ----------------------------------------------------------------------------- YouTube
+def next_post_time(hhmm: str | None) -> str | None:
+    """The next free daily slot in India time, as the UTC time YouTube wants."""
+    if not hhmm:
+        return None
+    h, m = (int(x) for x in hhmm.split(":"))
+    now = dt.datetime.now(IST)
+    slot = now.replace(hour=h, minute=m, second=0, microsecond=0)
+    if slot <= now + dt.timedelta(minutes=30):
+        slot += dt.timedelta(days=1)
+    return slot.astimezone(dt.timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def publish_youtube(vid: str) -> None:
+    say(f"YouTube: video {vid}")
+    f = factory_folders()
+    folder, _ = video_folder(vid, f)
+    state = read_state(folder)
+    if state.get("youtube_id"):
+        say("  already uploaded; nothing to do")
+        return
+    meta = json.loads((content_dir() / "videos" / vid / "publish.json").read_text(encoding="utf-8"))
+    LOGS.mkdir(parents=True, exist_ok=True)
+    mp4 = g.drive_download(g.drive_find(f"{vid}.mp4", folder)["id"], LOGS / f"{vid}.mp4")
+    srt = g.drive_download(g.drive_find("subtitles.srt", folder)["id"], LOGS / "subtitles.srt")
+    when = next_post_time(os.environ.get("POST_TIME_IST"))
+    yid = g.youtube_upload(mp4, meta["youtube_title"], meta["youtube_description"], meta.get("tags", []), when)
+    # The sign-in allows uploading only. A separate caption file needs YouTube's broader "manage"
+    # permission, so it is tried and skipped if not allowed: the captions are burned into the video anyway.
+    try:
+        g.youtube_caption(yid, srt)
+        cap = "with a caption file"
+    except g.NotAllowed:
+        cap = "captions burned in (no separate caption file with upload-only permission)"
+    state.update(status="approved", youtube_id=yid, youtube_publish_at=when,
+                 approved=dt.datetime.now(IST).isoformat(timespec="minutes"))
+    write_state(folder, state)
+    say(f"  uploaded as private, {cap}; publish time {'set' if when else 'not set: tap Public in YouTube Studio'}")
+
+
+# ----------------------------------------------------------------------------- Instagram
+def post_instagram() -> None:
+    from factory import instagram_api as ig
+    f = factory_folders()
+    for item in g.drive_list(f["ready"]):
+        if item["mimeType"] != g.FOLDER:
+            continue
+        state = read_state(item["id"])
+        if state.get("status") != "approved" or state.get("instagram_id"):
+            continue
+        vid = item["name"]
+        say(f"Instagram: video {vid}")
+        meta = json.loads((content_dir() / "videos" / vid / "publish.json").read_text(encoding="utf-8"))
+        mp4 = g.drive_find(f"{vid}.mp4", item["id"])
+        pid, link = g.drive_share_link_on(mp4["id"])
+        try:
+            post = ig.post_reel(link, meta["instagram_caption"])
+        finally:
+            g.drive_share_link_off(mp4["id"], pid)  # the link closes whatever happened
+        state.update(status="posted", instagram_id=post, instagram_posted=dt.datetime.now(IST).isoformat(timespec="minutes"))
+        write_state(item["id"], state)
+        g.drive_move(item["id"], f["ready"], f["posted"])
+        say("  posted as a Reel; Drive link closed; moved to Posted")
+        return
+    say("Instagram: no approved video waiting")
+
+
+def main() -> None:
+    import argparse
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    sub = ap.add_subparsers(dest="cmd", required=True)
+    b = sub.add_parser("build")
+    b.add_argument("video")
+    b.add_argument("--voice", choices=["primary", "backup"])
+    b.add_argument("--draft", action="store_true")
+    sub.add_parser("publish-youtube").add_argument("video")
+    sub.add_parser("post-instagram")
+    sub.add_parser("refresh-instagram-token")
+    a = ap.parse_args()
+    try:
+        if a.cmd == "build":
+            build(a.video, a.voice, a.draft)
+        elif a.cmd == "publish-youtube":
+            publish_youtube(a.video)
+        elif a.cmd == "post-instagram":
+            post_instagram()
+        elif a.cmd == "refresh-instagram-token":
+            from factory import instagram_api as ig
+            new = ig.refresh_token()
+            subprocess.run(["gh", "secret", "set", "IG_ACCESS_TOKEN", "--body", new], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            say("Instagram sign-in renewed for another 60 days")
+    except StepFailed as e:
+        raise SystemExit(f"Stopped at the {e} step. The full log is in Drive > Video Factory > Ready > build-logs.zip.")
+
+
+if __name__ == "__main__":
+    main()

@@ -1,0 +1,42 @@
+# Python environment
+.venv/
+__pycache__/
+*.pyc
+
+# Manim and pipeline outputs (large, regenerable)
+media/
+logs/
+videos/*/audio/
+videos/*/renders/
+videos/*/final/
+
+# Music tracks are added manually and not versioned
+assets/music/*
+!assets/music/README.txt
+
+# Model caches
+.cache/
+
+# Portable tools (FFmpeg) downloaded into the project, not versioned
+tools/
+
+# Secrets: API keys live here and are never committed
+.env
+
+# Files dropped in by the owner (recordings, scripts)
+inbox/*
+!inbox/README.txt
+
+# Owner recordings stay on this laptop
+videos/*/recording/
+videos/*/work/
+
+# Licensed music tracks are not redistributed (credits files are kept)
+videos/*/music/*.mp3
+videos/*/music/*.wav
+
+# The cloned voice is private: its sample and settings live only in Drive and GitHub secrets
+voice/
+**/reference*.wav
+**/voice-settings*.json
+**/chosen-voice-settings*.json

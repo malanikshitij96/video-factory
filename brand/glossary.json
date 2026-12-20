@@ -1,0 +1,77 @@
+{
+  "note": "Words speech-to-text mishears, written our way in captions and titles. Passed to the talking-head kit with --glossary. Add new mishearings after every video.",
+  "glossary": [
+    {
+      "say": "Kshitij",
+      "heard": [
+        "Shethich",
+        "Shitij",
+        "Kshitish",
+        "Chitij",
+        "Kshitiz",
+        "Shitiz"
+      ]
+    },
+    {
+      "say": "Model Context Protocol",
+      "heard": [
+        "Modern context protocol",
+        "model context protocol",
+        "Modern Context Protocol"
+      ]
+    },
+    {
+      "say": "MCP",
+      "heard": [
+        "MCB",
+        "M.C.P."
+      ]
+    },
+    {
+      "say": "LLMs",
+      "heard": [
+        "LLM's"
+      ]
+    },
+    {
+      "say": "PayWise India",
+      "heard": [
+        "Pay Wise India",
+        "Paywise India",
+        "pay wise India",
+        "PayWiz India",
+        "Pay-wise India"
+      ]
+    },
+    {
+      "say": "lakhs",
+      "heard": [
+        "lacs",
+        "lakh's",
+        "lacks"
+      ]
+    },
+    {
+      "say": "cost to company",
+      "heard": [
+        "cause to come to me",
+        "cost to the company",
+        "cost of company"
+      ]
+    },
+    {
+      "say": "stock options",
+      "heard": [
+        "stocks options",
+        "stock option's"
+      ]
+    },
+    {
+      "say": "start-up",
+      "heard": [
+        "startup",
+        "start up"
+      ]
+    }
+  ]
+}
