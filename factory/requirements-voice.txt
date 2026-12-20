@@ -3,3 +3,5 @@
 chatterbox-tts==0.1.7
 faster-whisper==1.2.1
 soundfile
+# Chatterbox's audio watermark library still needs pkg_resources, which newer setuptools removed.
+setuptools<81
