@@ -45,6 +45,12 @@ def step(name: str, cmd: list[str], log_name: str) -> None:
         code = subprocess.run(cmd, cwd=ROOT, stdout=f, stderr=subprocess.STDOUT).returncode
     say(f"  {name}: {'ok' if code == 0 else 'FAILED'} in {(time.time() - t) / 60:.1f} min")
     if code:
+        # Show only the error's kind (e.g. "ModuleNotFoundError: ..."), never script lines.
+        import re
+        lines = (LOGS / f"{log_name}.log").read_text(encoding="utf-8", errors="ignore").splitlines()
+        err = next((l for l in reversed(lines) if re.match(r"^[A-Za-z_.]+(Error|Exception|Exit)\b", l)), "")
+        if err:
+            say(f"  reason: {err[:200]}")
         raise StepFailed(name)
 
 
