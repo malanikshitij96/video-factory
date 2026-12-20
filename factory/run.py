@@ -127,6 +127,15 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     music_src = content_dir() / "music"
     if music_src.is_dir():
         shutil.copytree(music_src, ROOT / "assets" / "music", dirs_exist_ok=True)
+        # Use whatever track was uploaded if the storyboard's exact file name isn't there.
+        sb_path = vdir / "storyboard.json"
+        sb = json.loads(sb_path.read_text(encoding="utf-8"))
+        if sb.get("music") and not (ROOT / sb["music"]).exists():
+            tracks = sorted(p for p in (ROOT / "assets" / "music").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a"))
+            if tracks:
+                sb["music"] = f"assets/music/{tracks[0].name}"
+                sb_path.write_text(json.dumps(sb, ensure_ascii=False, indent=1), encoding="utf-8")
+        say(f"  music: {'yes' if sb.get('music') and (ROOT / sb['music']).exists() else 'none found'}")
     py = sys.executable
     q = [] if draft else ["--final"]
     t0 = time.time()
