@@ -207,16 +207,45 @@ def old_vs_new(scene, old: str, new: str, old_label: str = "Before", new_label: 
     scene.pad_to(duration)
 
 
+_OPS = ("=", "\u00d7", "\u00f7", "+", "\u2212", "-")
+
+
 def formula_build(scene, steps: list[str], duration: float | None = None, highlight_last: bool = True,
                   t2c: dict | None = None):
-    """Lines of a calculation appear one under another; the last one gets circled."""
-    lines = VGroup(*[txt(s, size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}) for s in steps])
-    fit(lines.arrange(DOWN, buff=0.6, aligned_edge=LEFT)).move_to([0, 1.0, 0])
-    scene.play(LaggedStart(*[FadeIn(l, shift=UP * 0.2) for l in lines], lag_ratio=0.6), run_time=0.5 + 0.6 * len(steps))
+    """A calculation built line by line. The first line is the result's name ('Gratuity ='); each later line
+    starts with its operator ('× 15 days'), shown large in amber beside the term on a card."""
+    head = steps[0].rstrip(" =").strip() if steps[0].rstrip().endswith("=") else None
+    body = steps[1:] if head else steps
+    rows = VGroup()
+    for s in body:
+        op, term = ("", s)
+        for o in _OPS:
+            if s.startswith(o + " ") or s.startswith(o):
+                op, term = o, s[len(o):].strip()
+                break
+        ring = Circle(radius=0.48, stroke_color=AMBER if op else BG, stroke_width=4, fill_color=BG, fill_opacity=1)
+        badge = VGroup(ring)
+        if op:
+            badge.add(txt(op, size=TITLE_SIZE + 8, color=AMBER, weight=ULTRABOLD).move_to(ring))
+        t = txt(wrap(term, 18), size=BODY_SIZE + 4, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.9)
+        card = panel(max(CONTENT_W - 1.3, t.width + 0.8), max(1.25, t.height + 0.6))
+        t.move_to(card).align_to(card, LEFT).shift(RIGHT * 0.4)
+        rows.add(VGroup(badge, VGroup(card, t)).arrange(RIGHT, buff=0.3))
+    rows.arrange(DOWN, buff=0.35, aligned_edge=LEFT)
+    group = rows
+    if head:
+        ht = txt(head, size=TITLE_SIZE + 8, color=AMBER, weight=ULTRABOLD)
+        eq = txt("=", size=TITLE_SIZE + 8, color=TEXT, weight=ULTRABOLD)
+        hrow = VGroup(ht, eq).arrange(RIGHT, buff=0.3)
+        group = VGroup(hrow, rows).arrange(DOWN, buff=0.6, aligned_edge=LEFT)
+    _place(group)
+    if head:
+        scene.play(FadeIn(group[0], shift=UP * 0.2), run_time=0.5)
+    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in rows], lag_ratio=0.5), run_time=0.5 + 0.5 * len(rows))
     if highlight_last:
-        scene.play(Circumscribe(lines[-1], color=AMBER, stroke_width=6, buff=0.2), run_time=1.0)
+        scene.play(rows[-1][1][0].animate.set_stroke(AMBER, width=5), run_time=0.5)
     scene.pad_to(duration)
-    return lines
+    return group
 
 
 def two_column(scene, left_title: str, left_lines: list[str], right_title: str, right_lines: list[str],
@@ -325,36 +354,43 @@ def _place(group, heading=None, gap: float = 0.6):
 
 def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = None,
               duration: float | None = None, fmt=inr):
-    """A total shrinking step by step: start=(label, value), steps=[(label, amount taken off)], end=(label, value)."""
+    """A total shrinking step by step: start=(label, value), steps=[(label, amount taken off)], end=(label, value).
+    Each row is a name and amount on one line with a thick bar under it on one shared scale."""
     h = _heading(scene, title)
     top = start[1] or 1
-    full_w, x0 = CONTENT_W - 0.2, -CONTENT_W / 2 + 0.1
-    rows, level = VGroup(), start[1]
-    spec = [(start[0], 0, start[1], AMBER)]
+    full_w = CONTENT_W
+    spec, level = [(start[0], 0, start[1], AMBER, "")], start[1]
     for lab, amt in steps:
-        spec.append((lab, level - amt, level, CORAL))
+        spec.append((lab, level - amt, level, CORAL, "\u2212 "))
         level -= amt
-    spec.append((end[0], 0, end[1], GREEN))
-    for lab, lo, hi, col in spec:
-        w = max(0.06, full_w * (hi - lo) / top)
-        bar = RoundedRectangle(corner_radius=0.08, width=w, height=0.42, fill_color=col, fill_opacity=1, stroke_width=0)
-        bar.move_to([x0 + full_w * lo / top + w / 2, 0, 0])
-        sign = "− " if col == CORAL else ""
-        name = txt(lab, size=SMALL_SIZE, color=MUTED, weight=MEDIUM)
-        val = txt(sign + fmt(hi - lo), size=SMALL_SIZE, color=col, weight=ULTRABOLD)
-        line = VGroup(name, val).arrange(RIGHT, buff=0.3)
-        line.move_to([x0, 0, 0], aligned_edge=LEFT).shift(UP * 0.45)
-        rows.add(VGroup(bar, line))
-    rows.arrange(DOWN, buff=0.35)
-    for r in rows:  # keep bars on the shared scale after arranging
-        r.set_x(0)
-    for r, (lab, lo, hi, col) in zip(rows, spec):
-        w = r[0].width
-        r[0].set_x(x0 + full_w * lo / top + w / 2)
-        r[1].set_x(x0 + r[1].width / 2)
-    _place(rows, h)
-    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in rows], lag_ratio=0.35), run_time=0.6 + 0.35 * len(rows))
-    scene.play(Indicate(rows[-1], color=GREEN, scale_factor=1.04), run_time=0.7)
+    spec.append((end[0], 0, end[1], GREEN, "= "))
+    rows = VGroup()
+    for i, (lab, lo, hi, col, sign) in enumerate(spec):
+        last = i == len(spec) - 1
+        big = i == 0 or last
+        name = txt(lab, size=SMALL_SIZE + 4, color=TEXT if big else MUTED, weight=BOLD if big else MEDIUM)
+        val = txt(sign + fmt(hi - lo), size=BODY_SIZE if big else SMALL_SIZE + 6, color=col, weight=ULTRABOLD)
+        if name.width + val.width > full_w - 0.4:
+            name.scale((full_w - 0.4 - val.width) / name.width)
+        line = VGroup(name, val)
+        name.move_to(ORIGIN, aligned_edge=LEFT).set_x(-full_w / 2 + name.width / 2)
+        val.set_x(full_w / 2 - val.width / 2).align_to(name, DOWN)
+        w = max(0.12, full_w * (hi - lo) / top)
+        track = Rectangle(width=full_w, height=0.22, fill_color=SURFACE_2, fill_opacity=1, stroke_width=0)
+        bar = Rectangle(width=w, height=0.22 if not (i == 0 or last) else 0.34, fill_color=col, fill_opacity=1, stroke_width=0)
+        track.next_to(line, DOWN, buff=0.18).set_x(0)
+        bar.move_to(track).set_x(-full_w / 2 + full_w * lo / top + w / 2)
+        rows.add(VGroup(line, track, bar))
+    rows.arrange(DOWN, buff=0.5)
+    for r, (lab, lo, hi, col, sign) in zip(rows, spec):
+        r[1].set_x(0)
+        r[2].set_x(-full_w / 2 + full_w * lo / top + r[2].width / 2)
+    sep = Line(LEFT * full_w / 2, RIGHT * full_w / 2, color=BORDER, stroke_width=3).next_to(rows[-1], UP, buff=0.25)
+    whole = VGroup(rows, sep)
+    _place(whole, h)
+    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in rows[:-1]], lag_ratio=0.35), run_time=0.5 + 0.35 * len(rows))
+    scene.play(Create(sep), FadeIn(rows[-1], shift=UP * 0.2), run_time=0.6)
+    scene.play(Indicate(rows[-1][0][1], color=GREEN, scale_factor=1.12), run_time=0.7)
     scene.pad_to(duration)
 
 
