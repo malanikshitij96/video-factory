@@ -251,6 +251,9 @@ def post_instagram() -> None:
         vid = item["name"]
         say(f"Instagram: video {vid}")
         meta = json.loads((content_dir() / "videos" / vid / "publish.json").read_text(encoding="utf-8"))
+        if meta.get("instagram_posted_by_hand"):
+            say("  already posted on Instagram by hand; skipped")
+            continue
         mp4 = g.drive_find(f"{vid}.mp4", item["id"])
         pid, link = g.drive_share_link_on(mp4["id"])
         try:
