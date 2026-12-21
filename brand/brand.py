@@ -882,7 +882,7 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
     h = _heading(scene, title)
     n = len(stops)
     ys = [3.4 - i * (7.4 / max(1, n - 1)) for i in range(n)]
-    xs = [(-1.9 if i % 2 == 0 else 1.9) for i in range(n)]
+    xs = [(-2.7 if i % 2 == 0 else 2.7) for i in range(n)]
     pts = [np.array([x, y, 0]) for x, y in zip(xs, ys)]
     segs = VGroup()
     for i in range(n - 1):
@@ -925,4 +925,36 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
     scene.add(segs, stops_g, labels)
     cur = stops_g[current - 1]
     scene.play(Indicate(cur, color=AMBER, scale_factor=1.15), run_time=0.8)
+    scene.pad_to(duration)
+
+
+def cover_card(scene, title: str, duration: float | None = 0.3, t2c: dict | None = None, accent: str = AMBER):
+    """The opening cover frame (a fraction of a second): the video's title, large, shown at once with no
+    animation, so the first frame works as the thumbnail on YouTube and Instagram. No breath is added."""
+    t = fit(txt(wrap(title.upper(), 14), size=TITLE_SIZE + 22, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.85))
+    t.move_to([0, 0.9, 0])
+    line = Line(LEFT * 1.6, RIGHT * 1.6, color=accent, stroke_width=12).next_to(t, DOWN, buff=0.55)
+    name = txt(BRAND_NAME, size=BODY_SIZE, color=TEAL, weight=ULTRABOLD).next_to(line, DOWN, buff=0.55)
+    scene.add(t, line, name)
+    scene.wait(duration if duration else 0.3)
+
+
+def app_cta(scene, image: str, title: str = "Learn it free on PayWise India", url: str = BRAND_URL,
+            note: str = "Free. No sign-up.", duration: float | None = None):
+    """Closing call to action with a screenshot of the PayWise app in a phone-shaped frame, the site address
+    under it. The same screenshot is used at the end of every video."""
+    h = _heading(scene, title)
+    shot = ImageMobject(image)
+    shot.height = 6.4
+    frame = RoundedRectangle(corner_radius=0.35, width=shot.width + 0.3, height=shot.height + 0.3,
+                             fill_color=SURFACE, fill_opacity=1, stroke_color=TEAL, stroke_width=5).move_to(shot)
+    u = txt(url, size=BODY_SIZE + 4, color=TEAL, weight=ULTRABOLD)
+    n = txt(note, size=SMALL_SIZE + 2, color=AMBER, weight=BOLD)
+    words = VGroup(u, n).arrange(DOWN, buff=0.3)
+    box = VGroup(frame, words).arrange(DOWN, buff=0.5)
+    _place(box, h, gap=0.45)
+    shot.move_to(frame)
+    scene.play(FadeIn(frame, shift=UP * 0.3), FadeIn(shot, shift=UP * 0.3), run_time=0.6)
+    scene.play(FadeIn(u, shift=UP * 0.2), run_time=0.4)
+    scene.play(FadeIn(n, shift=UP * 0.2), Indicate(u, color=TEAL, scale_factor=1.06), run_time=0.6)
     scene.pad_to(duration)

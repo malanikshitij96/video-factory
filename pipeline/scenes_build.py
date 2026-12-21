@@ -10,6 +10,9 @@ Each storyboard scene names a template from brand/brand.py and gives its content
   two_column  {left_title, left_lines, right_title, right_lines, left_color?, right_color?}
   bar_chart   {labels, values, title?, colors?, unit? ("lakh" shows 18 as ₹18L)}
   outro       {}
+Any other template in brand/brand.py can be named directly (route_map, question_card, steps, myth_fact,
+comparison_table, equation, waterfall, cover_card, app_cta ...); its content keys are that template's
+arguments. A content key named "image" is a file inside the video folder (e.g. assets/paywise-home.png).
 Colour names are brand names: TEAL, AMBER, CORAL, INDIGO, GREEN, TEXT, MUTED.
 
 Usage:
@@ -65,16 +68,33 @@ def value(v):
     return repr(v)
 
 
+def template_for(t: str) -> tuple[str, list[str]]:
+    """(brand function, allowed content keys) for a template name: the named ones above, or any template
+    function in brand/brand.py, whose arguments (after the scene) are the content keys."""
+    if t in TEMPLATES:
+        return TEMPLATES[t]
+    import inspect
+    from brand import brand
+    fn = getattr(brand, t, None)
+    if t.startswith("_") or not inspect.isfunction(fn) or fn.__module__ != brand.__name__:
+        return None, []
+    params = list(inspect.signature(fn).parameters)
+    if not params or params[0] != "scene":
+        return None, []
+    return t, [p for p in params[1:] if p != "duration"]
+
+
 def scene_source(scene: dict) -> str:
     t = scene.get("template")
-    if t not in TEMPLATES:
-        sys.exit(f"{scene['id']}: unknown template '{t}'. Use one of: {', '.join(TEMPLATES)}")
-    func, allowed = TEMPLATES[t]
+    func, allowed = template_for(t)
+    if func is None:
+        sys.exit(f"{scene['id']}: unknown template '{t}'.")
     content = scene.get("content") or {}
     extra = set(content) - set(allowed) - {"unit"}
     if extra:
         sys.exit(f"{scene['id']}: template '{t}' does not take: {', '.join(sorted(extra))}")
-    args = [f"{k}={value(v)}" for k, v in content.items() if k != "unit"]
+    args = [f"{k}=str(Path(__file__).parent / {v!r})" if k == "image" else f"{k}={value(v)}"
+            for k, v in content.items() if k != "unit"]
     if t == "bar_chart" and content.get("unit") == "lakh":
         args.append("fmt=lakh")
     args.append(f"duration=D[{scene['id']!r}]")

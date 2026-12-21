@@ -7,7 +7,8 @@ frame rounding in one scene never drifts into the next. The voice is loudness-no
 about -16 LUFS; music sits about 20 dB under it with a fade in and out.
 
 Usage:
-  .venv\Scripts\python.exe pipeline\assemble.py videos\001-slug [--final] [--no-subs] [--no-music]
+  .venv\Scripts\python.exe pipeline\assemble.py videos\001-slug [--final] [--no-subs] [--no-music] [--out name.mp4]
+A storyboard with "captions": false gets no subtitles drawn on the video.
 Outputs: final/draft_vertical.mp4 or final/final_vertical.mp4
 """
 from __future__ import annotations
@@ -63,6 +64,7 @@ def main() -> None:
     ap.add_argument("--final", action="store_true")
     ap.add_argument("--no-subs", action="store_true")
     ap.add_argument("--no-music", action="store_true")
+    ap.add_argument("--out", help="output file name inside final/ (default: <quality>_vertical.mp4)")
     args = ap.parse_args()
 
     vdir = video_dir(args.video)
@@ -87,6 +89,8 @@ def main() -> None:
     subs = None
     if not args.no_subs:
         _, subs = write_subtitles(vdir, timeline)
+        if sb.get("captions") is False:
+            subs = None  # subtitles.srt is still written for the record, but nothing is drawn on the video
 
     music = None
     if not args.no_music and sb.get("music"):
@@ -98,7 +102,7 @@ def main() -> None:
 
     out_dir = vdir / "final"
     out_dir.mkdir(exist_ok=True)
-    out = out_dir / f"{quality}_vertical.mp4"
+    out = out_dir / (args.out or f"{quality}_vertical.mp4")
 
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-stats",
            "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(voice)]

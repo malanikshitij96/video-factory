@@ -144,6 +144,9 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
         say(f"  music: {'yes' if sb.get('music') and (ROOT / sb['music']).exists() else 'none found'}")
     py = sys.executable
     q = [] if draft else ["--final"]
+    # "instagram_version": "no_music" makes a second file without music for Instagram, where the owner
+    # adds a track from Instagram's own library when posting.
+    two_versions = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8")).get("instagram_version") == "no_music"
     t0 = time.time()
     try:
         step("scenes", [py, "pipeline/scenes_build.py", str(vdir)], "1_scenes")
@@ -156,6 +159,9 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
             shutil.rmtree(vdir_voice, ignore_errors=True)  # the voice sample never outlives this step
         step("animation", [py, "pipeline/render.py", str(vdir), *q], "3_render")
         step("captions and joining", [py, "pipeline/assemble.py", str(vdir), *q], "4_assemble")
+        if two_versions:
+            step("Instagram version (no music)", [py, "pipeline/assemble.py", str(vdir), *q, "--no-music",
+                                                   "--out", "instagram_vertical.mp4"], "5_instagram")
     finally:
         # Save the private logs and whatever exists to Drive, even when a step failed.
         f = factory_folders()
@@ -165,6 +171,10 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     final = vdir / "final" / ("draft_vertical.mp4" if draft else "final_vertical.mp4")
     checks = quality_checks(vdir, final)
     g.drive_upload(final, folder, f"{vid}.mp4", "video/mp4")
+    insta = vdir / "final" / "instagram_vertical.mp4"
+    if two_versions and insta.exists():
+        g.drive_upload(insta, folder, f"{vid}-instagram.mp4", "video/mp4")
+        say(f"  Instagram version (no music) saved as {vid}-instagram.mp4")
     for name in ("subtitles.srt", "storyboard.json"):
         if (vdir / name).exists():
             g.drive_upload(vdir / name, folder, name, "text/plain")
@@ -222,16 +232,19 @@ def publish_youtube(vid: str) -> None:
     meta = json.loads((content_dir() / "videos" / vid / "publish.json").read_text(encoding="utf-8"))
     LOGS.mkdir(parents=True, exist_ok=True)
     mp4 = g.drive_download(g.drive_find(f"{vid}.mp4", folder)["id"], LOGS / f"{vid}.mp4")
-    srt = g.drive_download(g.drive_find("subtitles.srt", folder)["id"], LOGS / "subtitles.srt")
+    srt_file = g.drive_find("subtitles.srt", folder)
+    srt = g.drive_download(srt_file["id"], LOGS / "subtitles.srt") if srt_file else None
     when = next_post_time(os.environ.get("POST_TIME_IST"))
     yid = g.youtube_upload(mp4, meta["youtube_title"], meta["youtube_description"], meta.get("tags", []), when)
     # The sign-in allows uploading only. A separate caption file needs YouTube's broader "manage"
     # permission, so it is tried and skipped if not allowed: the captions are burned into the video anyway.
-    try:
-        g.youtube_caption(yid, srt)
-        cap = "with a caption file"
-    except g.NotAllowed:
-        cap = "captions burned in (no separate caption file with upload-only permission)"
+    cap = "no caption file"
+    if srt:
+        try:
+            g.youtube_caption(yid, srt)
+            cap = "with a caption file"
+        except g.NotAllowed:
+            cap = "no separate caption file (upload-only permission)"
     state.update(status="approved", youtube_id=yid, youtube_publish_at=when,
                  approved=dt.datetime.now(IST).isoformat(timespec="minutes"))
     write_state(folder, state)
@@ -254,7 +267,7 @@ def post_instagram() -> None:
         if meta.get("instagram_posted_by_hand"):
             say("  already posted on Instagram by hand; skipped")
             continue
-        mp4 = g.drive_find(f"{vid}.mp4", item["id"])
+        mp4 = g.drive_find(f"{vid}-instagram.mp4", item["id"]) or g.drive_find(f"{vid}.mp4", item["id"])
         pid, link = g.drive_share_link_on(mp4["id"])
         try:
             post = ig.post_reel(link, meta["instagram_caption"])
