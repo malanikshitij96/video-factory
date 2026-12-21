@@ -324,55 +324,64 @@ def _place(group, heading=None, gap: float = 0.6):
 
 
 def equation(scene, terms: list, ops: list, result: str, values: list | None = None, result_value: str | None = None,
-             duration: float | None = None, title: str | None = None):
-    """A real equation across the screen: tiles joined by big operators, then '= result' in amber.
-    terms=['Monthly wages', '26', '15', 'Years'], ops=['÷', '×', '×']; values (optional) put a worked number under each tile."""
+             duration: float | None = None, title: str | None = None, per_row: int = 2):
+    """A real equation, written left to right: tiles joined by big amber operators, then '= result' in an amber tile.
+    terms=['Monthly wages', 'Working days', 'Days a year', 'Years of service'], ops=['÷', '×', '×'].
+    values (optional) put a worked number big inside each tile, with the term as a small label above it.
+    Tiles wrap per_row to a line, so the text stays large on a vertical screen."""
     h = _heading(scene, title)
-    n = len(terms)
-    op_w = 0.62
-    tile_w = (CONTENT_W - op_w * (n - 1)) / n
-    tiles = VGroup()
-    for i, t in enumerate(terms):
-        lab = txt(wrap(t, 8), size=SMALL_SIZE + 2, weight=ULTRABOLD, line_spacing=0.85)
-        box = RoundedRectangle(corner_radius=0.2, width=tile_w, height=1.7, fill_color=SURFACE_2, fill_opacity=1,
-                               stroke_color=TEAL, stroke_width=4)
-        if lab.width > tile_w - 0.2:
-            lab.scale_to_fit_width(tile_w - 0.2)
-        tile = VGroup(box, lab.move_to(box))
-        if values:
-            v = txt(values[i], size=SMALL_SIZE - 2, color=TEAL, weight=BOLD)
-            if v.width > tile_w:
-                v.scale_to_fit_width(tile_w)
-            v.next_to(box, DOWN, buff=0.22)
-            tile.add(v)
-        tiles.add(tile)
-    row = VGroup()
-    opm = VGroup()
-    for i, tile in enumerate(tiles):
-        row.add(tile)
-        if i < n - 1:
-            o = txt(ops[i], size=TITLE_SIZE + 16, color=AMBER, weight=ULTRABOLD)
-            opm.add(o)
-            row.add(o)
-    row.arrange(RIGHT, buff=0.06)
-    for o, a, b in zip(opm, tiles[:-1], tiles[1:]):
-        o.move_to([(a[0].get_right()[0] + b[0].get_left()[0]) / 2, a[0].get_y(), 0])
-    eq = txt("=", size=TITLE_SIZE + 40, color=AMBER, weight=ULTRABOLD)
-    res = txt(result, size=TITLE_SIZE + 4, color=BG, weight=ULTRABOLD)
-    rbox = RoundedRectangle(corner_radius=0.25, width=max(4.2, res.width + 1.0), height=1.9, fill_color=AMBER,
-                            fill_opacity=1, stroke_width=0)
-    rtile = VGroup(rbox, res.move_to(rbox))
-    if result_value:
-        rv = txt(result_value, size=BODY_SIZE + 8, color=AMBER, weight=ULTRABOLD).next_to(rbox, DOWN, buff=0.3)
-        rtile.add(rv)
-    bottom = VGroup(eq, rtile).arrange(RIGHT, buff=0.45)
-    whole = VGroup(row, bottom).arrange(DOWN, buff=0.9)
-    _place(whole, h)
-    for i, tile in enumerate(tiles):
-        scene.play(FadeIn(tile, shift=UP * 0.2), *([FadeIn(opm[i - 1], scale=0.6)] if i else []), run_time=0.45)
+    op_w = 0.95
+    tile_w = (CONTENT_W - op_w * per_row) / per_row
+    tile_h = 2.3 if values else 1.9
+
+    def tile(label, value, fill=SURFACE_2, stroke=TEAL, vcol=TEXT, lcol=MUTED):
+        box = RoundedRectangle(corner_radius=0.25, width=tile_w, height=tile_h, fill_color=fill, fill_opacity=1,
+                               stroke_color=stroke, stroke_width=5)
+        if value is None:
+            t = txt(wrap(label, 12), size=BODY_SIZE + 6, color=vcol, weight=ULTRABOLD, line_spacing=0.85)
+            if t.width > tile_w - 0.4:
+                t.scale_to_fit_width(tile_w - 0.4)
+            return VGroup(box, t.move_to(box))
+        l = txt(label, size=SMALL_SIZE + 2, color=lcol, weight=BOLD)
+        v = txt(value, size=TITLE_SIZE + 10, color=vcol, weight=ULTRABOLD)
+        for m in (l, v):
+            if m.width > tile_w - 0.4:
+                m.scale_to_fit_width(tile_w - 0.4)
+        inner = VGroup(l, v).arrange(DOWN, buff=0.2).move_to(box)
+        return VGroup(box, inner)
+
+    def op(sym, col=AMBER):
+        return txt(sym, size=TITLE_SIZE + 30, color=col, weight=ULTRABOLD)
+
+    tiles = [tile(t, values[i] if values else None) for i, t in enumerate(terms)]
+    opms = [op(o) for o in ops]
+    lines, line, count = [], VGroup(), 0
+    for i, tl in enumerate(tiles):
+        if count == per_row:
+            lines.append(line)
+            line, count = VGroup(), 0
+        if i > 0:
+            line.add(opms[i - 1])
+        line.add(tl)
+        count += 1
+    lines.append(line)
+    for ln in lines:
+        ln.arrange(RIGHT, buff=0.18)
+    rows = VGroup(*lines).arrange(DOWN, buff=0.5, aligned_edge=RIGHT)
+    eq = op("=")
+    rt = tile(result, result_value, fill=AMBER, stroke=AMBER, vcol=BG, lcol=BG)
+    rt[0].stretch_to_fit_width(tile_w * 2 - 0.4 + op_w)
+    rt[1].move_to(rt[0])
+    if result_value is None:
+        rt[1].scale(1.15)
+    res = VGroup(eq, rt).arrange(RIGHT, buff=0.18)
+    whole = VGroup(rows, res).arrange(DOWN, buff=0.6, aligned_edge=RIGHT)
+    _place(whole, h, gap=0.45)
+    for i, tl in enumerate(tiles):
+        scene.play(FadeIn(tl, shift=UP * 0.2), *([FadeIn(opms[i - 1], scale=0.6)] if i else []), run_time=0.45)
     scene.play(FadeIn(eq, scale=0.6), run_time=0.3)
-    scene.play(GrowFromCenter(rtile), run_time=0.6)
-    scene.play(Indicate(rtile, color=AMBER, scale_factor=1.06), run_time=0.6)
+    scene.play(GrowFromCenter(rt), run_time=0.6)
+    scene.play(Indicate(rt, color=AMBER, scale_factor=1.05), run_time=0.6)
     scene.pad_to(duration)
 
 
@@ -390,9 +399,9 @@ def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = 
         level -= amt
     cols.append((end[0], base, end[1], GREEN, ""))
     n = len(cols)
-    gap = 0.22
+    gap = 0.16
     cw = (CONTENT_W - gap * (n - 1)) / n
-    H = 6.2
+    H = 5.6
     Y = lambda v: H * (v - base) / ((start[1] - base) or 1)
     bars, amts, names, links = VGroup(), VGroup(), VGroup(), VGroup()
     for i, (lab, lo, hi, col, sign) in enumerate(cols):
@@ -400,12 +409,12 @@ def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = 
         hgt = max(0.08, Y(hi) - Y(lo))
         b = Rectangle(width=cw, height=hgt, fill_color=col, fill_opacity=1, stroke_width=0).move_to([x, Y(lo) + hgt / 2, 0])
         bars.add(b)
-        a = txt(sign + short(hi if col != CORAL else hi - lo), size=SMALL_SIZE - 2, color=col, weight=ULTRABOLD)
+        a = txt(sign + short(hi if col != CORAL else hi - lo), size=BODY_SIZE - 6, color=col, weight=ULTRABOLD)
         if a.width > cw + gap * 0.6:
             a.scale_to_fit_width(cw + gap * 0.6)
         a.next_to(b, DOWN if col == CORAL else UP, buff=0.12)
         amts.add(a)
-        nm = txt(wrap(lab, 9), size=SMALL_SIZE - 6, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.85)
+        nm = txt(wrap(lab, 9), size=SMALL_SIZE + 2, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.85)
         if nm.width > cw - 0.04:
             nm.scale_to_fit_width(cw - 0.04)
         nm.move_to([x, -0.55, 0], aligned_edge=UP)
@@ -421,10 +430,10 @@ def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = 
     if base > 0:
         zig = VMobject(color=MUTED, stroke_width=4).set_points_as_corners(
             [[-CONTENT_W / 2 - 0.1, -0.12, 0], [-CONTENT_W / 2 + 0.05, 0.08, 0], [-CONTENT_W / 2 + 0.2, -0.12, 0], [-CONTENT_W / 2 + 0.35, 0.08, 0]])
-        note = txt("Axis starts at " + fmt(base), size=SMALL_SIZE - 8, color=MUTED, weight=MEDIUM).next_to(names, DOWN, buff=0.3)
+        note = txt("Scale starts at " + fmt(base), size=SMALL_SIZE - 4, color=MUTED, weight=MEDIUM).next_to(names, DOWN, buff=0.3)
         extra.add(zig, note)
     whole = VGroup(bars, amts, names, links, axis, extra)
-    _place(whole, h)
+    _place(whole, h, gap=0.45)
     scene.add(axis, extra)
     scene.play(GrowFromEdge(bars[0], DOWN), FadeIn(names[0]), run_time=0.6)
     scene.play(FadeIn(amts[0], shift=UP * 0.1), run_time=0.3)
