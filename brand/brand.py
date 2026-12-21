@@ -294,3 +294,496 @@ def intro(scene, duration: float = 2.0):
     scene.play(Create(line), run_time=0.4)
     scene.pad_to(duration)
     scene.play(FadeOut(name), FadeOut(line), run_time=0.3)
+
+
+# ----------------------------------------------------------------------------- more templates (Dec 2026)
+def _heading(scene, title: str | None):
+    """A bold heading at the top of the content area, faded in. Returns it (or None)."""
+    if not title:
+        return None
+    h = fit(txt(wrap(title, 24), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9))
+    h.move_to(ORIGIN).align_to([0, CONTENT_TOP_Y - 0.2, 0], UP)
+    scene.play(FadeIn(h, shift=UP * 0.2), run_time=0.4)
+    return h
+
+
+def _place(group, heading=None, gap: float = 0.6):
+    """Put content under the heading (or the top of the content area) and above the subtitles,
+    shrinking it if it is too tall, and centring it in the space left when it is short."""
+    top = (heading.get_bottom()[1] - gap) if heading is not None else CONTENT_TOP_Y - 0.3
+    bottom = CONTENT_BOTTOM_Y + 0.3
+    room = top - bottom
+    if group.height > room:
+        group.scale(room / group.height)
+    if group.width > CONTENT_W:
+        group.scale(CONTENT_W / group.width)
+    spare = room - group.height
+    group.shift(UP * (top - min(1.2, spare / 2) - group.get_top()[1]))
+    group.set_x(0)
+    return group
+
+
+def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = None,
+              duration: float | None = None, fmt=inr):
+    """A total shrinking step by step: start=(label, value), steps=[(label, amount taken off)], end=(label, value)."""
+    h = _heading(scene, title)
+    top = start[1] or 1
+    full_w, x0 = CONTENT_W - 0.2, -CONTENT_W / 2 + 0.1
+    rows, level = VGroup(), start[1]
+    spec = [(start[0], 0, start[1], AMBER)]
+    for lab, amt in steps:
+        spec.append((lab, level - amt, level, CORAL))
+        level -= amt
+    spec.append((end[0], 0, end[1], GREEN))
+    for lab, lo, hi, col in spec:
+        w = max(0.06, full_w * (hi - lo) / top)
+        bar = RoundedRectangle(corner_radius=0.08, width=w, height=0.42, fill_color=col, fill_opacity=1, stroke_width=0)
+        bar.move_to([x0 + full_w * lo / top + w / 2, 0, 0])
+        sign = "− " if col == CORAL else ""
+        name = txt(lab, size=SMALL_SIZE, color=MUTED, weight=MEDIUM)
+        val = txt(sign + fmt(hi - lo), size=SMALL_SIZE, color=col, weight=ULTRABOLD)
+        line = VGroup(name, val).arrange(RIGHT, buff=0.3)
+        line.move_to([x0, 0, 0], aligned_edge=LEFT).shift(UP * 0.45)
+        rows.add(VGroup(bar, line))
+    rows.arrange(DOWN, buff=0.35)
+    for r in rows:  # keep bars on the shared scale after arranging
+        r.set_x(0)
+    for r, (lab, lo, hi, col) in zip(rows, spec):
+        w = r[0].width
+        r[0].set_x(x0 + full_w * lo / top + w / 2)
+        r[1].set_x(x0 + r[1].width / 2)
+    _place(rows, h)
+    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in rows], lag_ratio=0.35), run_time=0.6 + 0.35 * len(rows))
+    scene.play(Indicate(rows[-1], color=GREEN, scale_factor=1.04), run_time=0.7)
+    scene.pad_to(duration)
+
+
+def breakup(scene, total_label: str, parts: list, title: str | None = None, duration: float | None = None, fmt=inr):
+    """One total split into parts, as a ring with a legend: parts=[(label, value, colour)]."""
+    h = _heading(scene, title)
+    total = sum(p[1] for p in parts) or 1
+    centre = np.array([0, 1.9, 0])
+    ring, angle = VGroup(), PI / 2
+    for lab, val, col in parts:
+        a = TAU * val / total
+        ring.add(AnnularSector(inner_radius=1.15, outer_radius=1.85, angle=-a, start_angle=angle,
+                               fill_color=col, fill_opacity=1, stroke_color=BG, stroke_width=4).move_arc_center_to(centre))
+        angle -= a
+    mid = VGroup(txt(fmt(total), size=BODY_SIZE, color=TEXT, weight=ULTRABOLD),
+                 txt(total_label, size=SMALL_SIZE - 6, color=MUTED, weight=MEDIUM)).arrange(DOWN, buff=0.12).move_to(centre)
+    fit(mid, 2.1)
+    legend = VGroup()
+    for lab, val, col in parts:
+        sw = RoundedRectangle(corner_radius=0.06, width=0.36, height=0.36, fill_color=col, fill_opacity=1, stroke_width=0)
+        row = VGroup(sw, txt(lab, size=SMALL_SIZE, weight=MEDIUM), txt(fmt(val), size=SMALL_SIZE, color=col, weight=ULTRABOLD)).arrange(RIGHT, buff=0.3)
+        legend.add(row)
+    legend.arrange(DOWN, buff=0.3, aligned_edge=LEFT)
+    fit(legend).next_to(ring, DOWN, buff=0.6)
+    whole = VGroup(ring, mid, legend)
+    _place(whole, h)
+    scene.play(LaggedStart(*[FadeIn(s, scale=0.9) for s in ring], lag_ratio=0.25), FadeIn(mid), run_time=1.2)
+    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in legend], lag_ratio=0.25), run_time=0.8)
+    scene.pad_to(duration)
+
+
+def _grid(cells: list[list[str]], col_w: list[float], row_h: float = 0.8, head_color: str = MUTED,
+          highlight: tuple | None = None, hl_color: str = AMBER, size: float = SMALL_SIZE):
+    """A table of text cells on cards. Row 0 is the header. Returns (group, highlight box or None)."""
+    g, hl = VGroup(), None
+    y = 0.0
+    for r, row in enumerate(cells):
+        x = 0.0
+        for c, cell in enumerate(row):
+            w = col_w[c]
+            box = Rectangle(width=w, height=row_h, fill_color=SURFACE if r else SURFACE_2, fill_opacity=1,
+                            stroke_color=BORDER, stroke_width=2).move_to([x + w / 2, -y - row_h / 2, 0])
+            col = head_color if r == 0 else (TEXT if c == 0 else TEXT)
+            t = txt(wrap(cell, max(6, int(w * 4.2))), size=size - (2 if r == 0 else 0), color=col,
+                    weight=BOLD if r == 0 or c == 0 else MEDIUM, line_spacing=0.85)
+            if t.width > w - 0.25:
+                t.scale_to_fit_width(w - 0.25)
+            if t.height > row_h - 0.15:
+                t.scale_to_fit_height(row_h - 0.15)
+            t.move_to(box)
+            cell_g = VGroup(box, t)
+            g.add(cell_g)
+            if highlight and (r, c) == tuple(highlight):
+                hl = SurroundingRectangle(box, color=hl_color, stroke_width=6, buff=0)
+                t.set_color(hl_color)
+            x += w
+        y += row_h
+    return g, hl
+
+
+def slab_table(scene, rows: list, title: str | None = None, headers: tuple = ("Income a year", "Tax rate"),
+               highlight: int | None = None, duration: float | None = None):
+    """Bands and their rate, e.g. tax slabs. rows=[(band, rate)]; highlight = row number from 1."""
+    h = _heading(scene, title)
+    cells = [list(headers)] + [list(r) for r in rows]
+    g, hl = _grid(cells, [CONTENT_W * 0.62, CONTENT_W * 0.38], row_h=0.72,
+                  highlight=(highlight, 1) if highlight else None)
+    _place(g, h)
+    if hl:
+        hl = SurroundingRectangle(g[highlight * 2 + 1][0], color=AMBER, stroke_width=6, buff=0)
+    scene.play(LaggedStart(*[FadeIn(c) for c in g], lag_ratio=0.04), run_time=0.4 + 0.12 * len(cells))
+    if hl:
+        scene.play(Create(hl), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def comparison_table(scene, headers: list, rows: list, title: str | None = None, highlight: tuple | None = None,
+                     duration: float | None = None):
+    """Up to 3 columns after the row labels, up to 5 rows; one cell can light up: highlight=(row from 1, column from 0)."""
+    h = _heading(scene, title)
+    n = len(headers)
+    first = CONTENT_W * (0.34 if n > 2 else 0.4)
+    col_w = [first] + [(CONTENT_W - first) / (n - 1)] * (n - 1)
+    g, hl = _grid([list(headers)] + [list(r) for r in rows], col_w, row_h=0.95, highlight=highlight)
+    _place(g, h)
+    if hl:
+        hl = SurroundingRectangle(g[highlight[0] * n + highlight[1]][0], color=AMBER, stroke_width=6, buff=0)
+    scene.play(LaggedStart(*[FadeIn(c) for c in g], lag_ratio=0.03), run_time=1.0)
+    if hl:
+        scene.play(Create(hl), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def range_bar(scene, ranges: list, marker: tuple | None = None, title: str | None = None,
+              duration: float | None = None, fmt=inr):
+    """Pay ranges as bars on one scale: ranges=[(label, min, mid, max)]; marker=(range number from 0, value, label)."""
+    h = _heading(scene, title)
+    lo = min(r[1] for r in ranges)
+    hi = max(r[3] for r in ranges)
+    span = (hi - lo) or 1
+    left_x, w_all = -CONTENT_W / 2 + 1.1, CONTENT_W - 1.2
+    X = lambda v: left_x + w_all * (v - lo) / span
+    rows = VGroup()
+    for i, (lab, mn, md, mx) in enumerate(ranges):
+        y = -i * 2.6
+        bar = RoundedRectangle(corner_radius=0.15, width=X(mx) - X(mn), height=0.55, fill_color=TEAL, fill_opacity=0.35,
+                               stroke_color=TEAL, stroke_width=3).move_to([(X(mn) + X(mx)) / 2, y, 0])
+        tick = Line([X(md), y - 0.4, 0], [X(md), y + 0.4, 0], color=TEXT, stroke_width=6)
+        name = txt(lab, size=SMALL_SIZE + 4, color=MUTED, weight=ULTRABOLD).move_to([-CONTENT_W / 2 + 0.4, y, 0])
+        a = txt(fmt(mn), size=SMALL_SIZE - 6, color=MUTED, weight=MEDIUM).next_to(bar, DOWN, buff=0.15).align_to(bar, LEFT)
+        b = txt(fmt(mx), size=SMALL_SIZE - 6, color=MUTED, weight=MEDIUM).next_to(bar, DOWN, buff=0.15).align_to(bar, RIGHT)
+        m = txt("mid " + fmt(md), size=SMALL_SIZE - 6, color=TEXT, weight=BOLD).next_to(tick, UP, buff=0.08)
+        rows.add(VGroup(bar, tick, name, a, b, m))
+    mark = VGroup()
+    if marker:
+        i, v, lab = marker
+        y = -i * 2.6
+        tri = Triangle(color=AMBER, fill_color=AMBER, fill_opacity=1).scale(0.2).move_to([X(v), y - 1.05, 0])
+        t = txt(lab, size=SMALL_SIZE, color=AMBER, weight=ULTRABOLD).next_to(tri, DOWN, buff=0.1)
+        if t.get_left()[0] < -CONTENT_W / 2:
+            t.shift(RIGHT * (-CONTENT_W / 2 - t.get_left()[0]))
+        mark = VGroup(tri, t)
+    whole = VGroup(rows, mark)
+    _place(whole, h)
+    for t in [r[5] for r in rows] + ([mark[1]] if marker else []):
+        if t.get_right()[0] > CONTENT_W / 2:
+            t.shift(LEFT * (t.get_right()[0] - CONTENT_W / 2))
+    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in rows], lag_ratio=0.3), run_time=0.6 + 0.3 * len(rows))
+    if marker:
+        scene.play(FadeIn(mark, shift=UP * 0.2), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def line_chart(scene, points: list, x_label: str, y_label: str, marks: list | None = None,
+               title: str | None = None, duration: float | None = None, color: str = TEAL):
+    """A line through points (x, y) with labelled marks: marks=[(point number, label)]. No LaTeX axes."""
+    h = _heading(scene, title)
+    xs, ys = [p[0] for p in points], [p[1] for p in points]
+    x0, x1, y0, y1 = min(xs), max(xs), 0, (max(ys) * 1.15) or 1
+    ox, oy, W, H = -CONTENT_W / 2 + 0.7, 0.0, CONTENT_W - 1.0, 5.0
+    P = lambda x, y: np.array([ox + W * (x - x0) / ((x1 - x0) or 1), oy + H * (y - y0) / (y1 - y0), 0])
+    axes = VGroup(Line(P(x0, 0), P(x1, 0) + RIGHT * 0.2, color=BORDER, stroke_width=3),
+                  Line(P(x0, 0), P(x0, y1), color=BORDER, stroke_width=3))
+    xl = txt(x_label, size=SMALL_SIZE - 2, color=MUTED, weight=MEDIUM).next_to(axes[0], DOWN, buff=0.25)
+    yl = txt(y_label, size=SMALL_SIZE - 2, color=MUTED, weight=MEDIUM).rotate(PI / 2).next_to(axes[1], LEFT, buff=0.2)
+    path = VMobject(color=color, stroke_width=8).set_points_as_corners([P(*p) for p in points])
+    dots, labs = VGroup(), VGroup()
+    for i, lab in (marks or []):
+        d = Dot(P(*points[i]), radius=0.14, color=AMBER)
+        t = txt(lab, size=SMALL_SIZE, color=AMBER, weight=BOLD).next_to(d, LEFT, buff=0.2).shift(UP * 0.25)
+        if t.get_left()[0] < ox + 0.2:
+            t.next_to(d, RIGHT, buff=0.2).shift(DOWN * 0.25)
+        dots.add(d)
+        labs.add(t)
+    whole = VGroup(axes, xl, yl, path, dots, labs)
+    _place(whole, h)
+    scene.add(axes, xl, yl)
+    scene.play(Create(path), run_time=1.2)
+    for d, t in zip(dots, labs):
+        scene.play(FadeIn(d, scale=0.6), FadeIn(t), run_time=0.35)
+    scene.pad_to(duration)
+
+
+def dot_lineup(scene, values: list, marks: dict, title: str | None = None, duration: float | None = None, fmt=inr):
+    """Pay figures as dots, lowest to highest, with percentiles marked: marks={'P50': index}."""
+    h = _heading(scene, title)
+    vals = sorted(values)
+    lo, hi = vals[0], vals[-1]
+    n = len(vals)
+    dots = VGroup()
+    for i, v in enumerate(vals):
+        x = -CONTENT_W / 2 + 0.3 + (CONTENT_W - 0.6) * i / (n - 1)
+        ht = 0.4 + 3.6 * (v - lo) / ((hi - lo) or 1)
+        dots.add(VGroup(Line([x, 0, 0], [x, ht, 0], color=BORDER, stroke_width=4), Dot([x, ht, 0], radius=0.1, color=MUTED)))
+    labs = VGroup()
+    cols = {"P25": INDIGO, "P50": TEAL, "P75": AMBER}
+    for k, i in marks.items():
+        col = cols.get(k, AMBER)
+        dots[i][1].set_color(col).scale(1.6)
+        dots[i][0].set_color(col).set_stroke(width=6)
+        t = VGroup(txt(k, size=SMALL_SIZE + 2, color=col, weight=ULTRABOLD),
+                   txt(fmt(vals[i]), size=SMALL_SIZE - 6, color=col, weight=BOLD)).arrange(DOWN, buff=0.06)
+        t.move_to([dots[i][1].get_x(), 4.6, 0])
+        labs.add(t)
+    note = txt("Lowest to highest", size=SMALL_SIZE - 4, color=MUTED, weight=MEDIUM).move_to([0, -0.45, 0])
+    whole = VGroup(dots, labs, note)
+    _place(whole, h)
+    scene.play(LaggedStart(*[FadeIn(d, shift=UP * 0.1) for d in dots], lag_ratio=0.05), FadeIn(note), run_time=1.2)
+    scene.play(FadeIn(labs, shift=DOWN * 0.15), run_time=0.6)
+    scene.pad_to(duration)
+
+
+def year_strip(scene, lit: list, labels: list | None = None, values: dict | None = None,
+               title: str | None = None, note: str | None = None, duration: float | None = None, color: str = AMBER):
+    """Twelve month cells, some lit: lit=[month numbers from 1], values={month: 'text under it'}."""
+    h = _heading(scene, title)
+    labels = labels or ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+    cells = VGroup()
+    for i, m in enumerate(labels, 1):
+        on = i in lit
+        box = RoundedRectangle(corner_radius=0.12, width=1.8, height=1.25, fill_color=color if on else SURFACE,
+                               fill_opacity=1, stroke_color=color if on else BORDER, stroke_width=3)
+        t = txt(m, size=SMALL_SIZE + 2, color=BG if on else MUTED, weight=BOLD).move_to(box)
+        cell = VGroup(box, t)
+        if values and i in values:
+            v = txt(values[i], size=SMALL_SIZE - 6, color=BG if on else TEXT, weight=ULTRABOLD)
+            VGroup(t, v).arrange(DOWN, buff=0.08).move_to(box)
+            cell.add(v)
+        cells.add(cell)
+    cells.arrange_in_grid(rows=3, cols=4, buff=0.2)
+    fit(cells)
+    whole = VGroup(cells)
+    n = None
+    if note:
+        n = fit(txt(wrap(note, 26), size=BODY_SIZE - 8, color=TEXT, weight=MEDIUM, line_spacing=0.9)).next_to(cells, DOWN, buff=0.6)
+        whole.add(n)
+    _place(whole, h)
+    scene.play(LaggedStart(*[FadeIn(c, scale=0.9) for c in cells], lag_ratio=0.06), run_time=1.2)
+    if n:
+        scene.play(FadeIn(n, shift=UP * 0.2), run_time=0.4)
+    scene.pad_to(duration)
+
+
+def loop(scene, nodes: list, title: str | None = None, note: str | None = None, duration: float | None = None):
+    """Up to 4 steps that feed each other in a loop, laid out in a square with arrows going round."""
+    h = _heading(scene, title)
+    pos = [UL, UR, DR, DL][: len(nodes)]
+    boxes = VGroup()
+    for s, p in zip(nodes, pos):
+        t = txt(wrap(s, 12), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85)
+        b = panel(3.4, 1.9, stroke=TEAL)
+        boxes.add(VGroup(b, t.move_to(b)).move_to(np.array([p[0] * 2.05, p[1] * 1.55, 0])))
+    arrows = VGroup()
+    k = len(boxes)
+    for i in range(k):
+        a, b = boxes[i], boxes[(i + 1) % k]
+        d = b.get_center() - a.get_center()
+        if abs(d[0]) > abs(d[1]):
+            st = a.get_right() if d[0] > 0 else a.get_left()
+            en = b.get_left() if d[0] > 0 else b.get_right()
+        else:
+            st = a.get_bottom() if d[1] < 0 else a.get_top()
+            en = b.get_top() if d[1] < 0 else b.get_bottom()
+        arrows.add(Arrow(st, en, buff=0.12, color=AMBER, stroke_width=7, max_tip_length_to_length_ratio=0.35))
+    whole = VGroup(boxes, arrows)
+    nt = None
+    if note:
+        nt = fit(txt(wrap(note, 26), size=BODY_SIZE - 8, color=GREEN, weight=BOLD, line_spacing=0.9)).next_to(boxes, DOWN, buff=0.6)
+        whole.add(nt)
+    _place(whole, h)
+    scene.play(LaggedStart(*[FadeIn(b, scale=0.9) for b in boxes], lag_ratio=0.25), run_time=1.0)
+    scene.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.3), run_time=1.0)
+    if nt:
+        scene.play(FadeIn(nt, shift=UP * 0.2), run_time=0.4)
+    scene.pad_to(duration)
+
+
+def timeline(scene, events: list, title: str | None = None, duration: float | None = None, color: str = TEAL):
+    """Dates or stages down a vertical line: events=[(when, what)]."""
+    h = _heading(scene, title)
+    n = len(events)
+    gap = 1.35
+    x = -CONTENT_W / 2 + 1.0
+    spine = Line([x, 0, 0], [x, -gap * (n - 1), 0], color=BORDER, stroke_width=5)
+    items = VGroup()
+    for i, (when, what) in enumerate(events):
+        y = -gap * i
+        d = Dot([x, y, 0], radius=0.18, color=color)
+        w = txt(when, size=SMALL_SIZE + 2, color=color, weight=ULTRABOLD)
+        t = txt(wrap(what, 24), size=SMALL_SIZE + 2, weight=MEDIUM, line_spacing=0.85)
+        lab = VGroup(w, t).arrange(DOWN, buff=0.08, aligned_edge=LEFT).next_to(d, RIGHT, buff=0.4)
+        items.add(VGroup(d, lab))
+    _place(VGroup(spine, items), h)
+    scene.play(Create(spine), run_time=0.5)
+    scene.play(LaggedStart(*[FadeIn(it, shift=RIGHT * 0.2) for it in items], lag_ratio=0.35), run_time=0.5 + 0.35 * n)
+    scene.pad_to(duration)
+
+
+def steps(scene, items: list, title: str | None = None, duration: float | None = None, color: str = TEAL):
+    """Numbered steps joined by arrows, top to bottom (up to 5)."""
+    h = _heading(scene, title)
+    boxes = VGroup()
+    for i, s in enumerate(items, 1):
+        num = Circle(radius=0.34, color=color, fill_color=color, fill_opacity=1)
+        nt = txt(str(i), size=SMALL_SIZE, color=BG, weight=ULTRABOLD).move_to(num)
+        t = txt(wrap(s, 22), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85)
+        row = VGroup(VGroup(num, nt), t).arrange(RIGHT, buff=0.35)
+        b = panel(CONTENT_W, max(1.1, row.height + 0.45))
+        row.move_to(b).align_to(b, LEFT).shift(RIGHT * 0.3)
+        boxes.add(VGroup(b, row))
+    boxes.arrange(DOWN, buff=0.55)
+    arrows = VGroup(*[Arrow(boxes[i].get_bottom(), boxes[i + 1].get_top(), buff=0.03, color=AMBER, stroke_width=6,
+                            max_tip_length_to_length_ratio=0.6) for i in range(len(boxes) - 1)])
+    _place(VGroup(boxes, arrows), h)
+    scene.play(LaggedStart(*[FadeIn(b, shift=DOWN * 0.15) for b in boxes], lag_ratio=0.35), run_time=0.5 + 0.35 * len(items))
+    scene.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.2), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def flow(scene, question: str, yes: tuple, no: tuple, duration: float | None = None):
+    """A yes/no path: question, then yes=(label, result) on the left and no=(label, result) on the right."""
+    q = txt(wrap(question, 22), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9)
+    qb = panel(CONTENT_W, q.height + 0.8, stroke=AMBER)
+    qg = VGroup(qb, q.move_to(qb)).move_to([0, 0, 0])
+
+    def branch(lab, res, col, x):
+        l = txt(lab, size=BODY_SIZE, color=col, weight=ULTRABOLD).move_to([x, qg.get_bottom()[1] - 1.6, 0])
+        a = Arrow(qg.get_bottom() + RIGHT * x * 0.6, l.get_top(), buff=0.15, color=col, stroke_width=6,
+                  max_tip_length_to_length_ratio=0.3)
+        r = txt(wrap(res, 12), size=BODY_SIZE - 6, weight=BOLD, line_spacing=0.9)
+        rb = panel(CONTENT_W / 2 - 0.2, r.height + 0.8, stroke=col)
+        rg = VGroup(rb, r.move_to(rb)).next_to(l, DOWN, buff=0.35).set_x(x)
+        return VGroup(a, l, rg)
+
+    L = branch(yes[0], yes[1], GREEN, -CONTENT_W / 4)
+    R = branch(no[0], no[1], CORAL, CONTENT_W / 4)
+    _place(VGroup(qg, L, R))
+    scene.play(FadeIn(qg, shift=DOWN * 0.2), run_time=0.5)
+    scene.play(FadeIn(L, shift=DOWN * 0.2), run_time=0.5)
+    scene.play(FadeIn(R, shift=DOWN * 0.2), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def checklist(scene, items: list, title: str | None = None, results: list | None = None, duration: float | None = None):
+    """Items ticked one by one. results: 'pass' (default), 'fail' or 'n/a' for each item."""
+    h = _heading(scene, title)
+    results = results or ["pass"] * len(items)
+    rows = VGroup()
+    for s, r in zip(items, results):
+        col = {"pass": GREEN, "fail": CORAL}.get(r, MUTED)
+        box = RoundedRectangle(corner_radius=0.1, width=0.6, height=0.6, stroke_color=col, stroke_width=4, fill_opacity=0)
+        if r == "pass":
+            mark = VMobject(color=col, stroke_width=8).set_points_as_corners([[-0.17, 0, 0], [-0.04, -0.15, 0], [0.2, 0.16, 0]])
+        elif r == "fail":
+            mark = VGroup(Line([-0.16, -0.16, 0], [0.16, 0.16, 0], color=col, stroke_width=8),
+                          Line([-0.16, 0.16, 0], [0.16, -0.16, 0], color=col, stroke_width=8))
+        else:
+            mark = Line([-0.16, 0, 0], [0.16, 0, 0], color=col, stroke_width=8)
+        mark.move_to(box)
+        t = txt(wrap(s, 24), size=BODY_SIZE - 6, weight=BOLD, line_spacing=0.85)
+        rows.add(VGroup(VGroup(box, mark), t).arrange(RIGHT, buff=0.4))
+    rows.arrange(DOWN, buff=0.5, aligned_edge=LEFT)
+    fit(rows)
+    rows.set_x(0)
+    _place(rows, h)
+    for r in rows:
+        scene.play(FadeIn(r[0][0], r[1]), run_time=0.25)
+        scene.play(Create(r[0][1]), run_time=0.2)
+    scene.pad_to(duration)
+
+
+def myth_fact(scene, myth: str, fact: str, duration: float | None = None):
+    """The myth in coral, crossed out; the fact in teal below it."""
+    ml = txt("Myth", size=SMALL_SIZE, color=CORAL, weight=BOLD)
+    mt = txt(wrap(myth, 20), size=BODY_SIZE + 4, color=CORAL, weight=ULTRABOLD, line_spacing=0.9)
+    mg = VGroup(ml, mt).arrange(DOWN, buff=0.3, aligned_edge=LEFT)
+    fl = txt("Fact", size=SMALL_SIZE, color=TEAL, weight=BOLD)
+    ft = txt(wrap(fact, 22), size=BODY_SIZE, color=TEXT, weight=BOLD, line_spacing=0.9)
+    fg = VGroup(fl, ft).arrange(DOWN, buff=0.3, aligned_edge=LEFT)
+    both = fit(VGroup(mg, fg).arrange(DOWN, buff=1.0, aligned_edge=LEFT)).move_to([0, 1.0, 0])
+    strike = VGroup(*[Line(l.get_left() + LEFT * 0.1, l.get_right() + RIGHT * 0.1, color=CORAL, stroke_width=7)
+                      for l in _lines_of(mt)])
+    scene.play(FadeIn(mg, shift=UP * 0.2), run_time=0.5)
+    scene.play(LaggedStart(*[Create(s) for s in strike], lag_ratio=0.3), run_time=0.6)
+    scene.play(FadeIn(fg, shift=UP * 0.2), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def _lines_of(t: Text) -> list:
+    """Split a multi-line Text into one rectangle-sized group per visual line (for strike-throughs)."""
+    chars = [c for c in t.submobjects if c.width > 0]
+    lines: list = []
+    for ch in sorted(chars, key=lambda c: -c.get_center()[1]):
+        for ln in lines:
+            if abs(ln[0].get_center()[1] - ch.get_center()[1]) < t.height / (2 * max(1, t.text.count("\n") + 1)):
+                ln.append(ch)
+                break
+        else:
+            lines.append([ch])
+    return [VGroup(*ln) for ln in lines]
+
+
+def key_line(scene, quote: str, source: str, duration: float | None = None, color: str = TEAL):
+    """One rule from the law, large, with a coloured bar beside it and the source under it."""
+    q = txt(wrap(quote, 22), size=BODY_SIZE + 2, weight=BOLD, line_spacing=1.0)
+    s = txt(source, size=SMALL_SIZE, color=MUTED, weight=MEDIUM)
+    body = VGroup(q, s).arrange(DOWN, buff=0.5, aligned_edge=LEFT)
+    fit(body, CONTENT_W - 0.6)
+    bar = Rectangle(width=0.14, height=body.height + 0.3, fill_color=color, fill_opacity=1, stroke_width=0)
+    g = VGroup(bar, body).arrange(RIGHT, buff=0.45, aligned_edge=UP).move_to([0, 1.0, 0])
+    mark = txt("\u201c", size=TITLE_SIZE * 2, color=color, weight=ULTRABOLD).next_to(g, UP, buff=0.1).align_to(g, LEFT)
+    scene.play(FadeIn(mark), GrowFromEdge(bar, UP), run_time=0.5)
+    scene.play(Write(q), run_time=min(2.0, 0.08 * len(quote.split()) + 0.6))
+    scene.play(FadeIn(s, shift=UP * 0.15), run_time=0.4)
+    scene.pad_to(duration)
+
+
+def question_card(scene, question: str, answer: str | None = None, duration: float | None = None):
+    """A question to the viewer in a card, then the answer under it."""
+    qm = txt("?", size=NUMBER_SIZE * 1.4, color=AMBER, weight=ULTRABOLD)
+    q = txt(wrap(question, 18), size=TITLE_SIZE - 4, weight=ULTRABOLD, line_spacing=0.9)
+    card = panel(CONTENT_W, q.height + 1.0, stroke=AMBER)
+    qg = VGroup(card, fit(q, CONTENT_W - 0.6).move_to(card))
+    g = VGroup(qm, qg).arrange(DOWN, buff=0.3).move_to([0, 1.6, 0])
+    scene.play(FadeIn(qm, scale=0.7), FadeIn(qg, shift=UP * 0.2), run_time=0.6)
+    if answer:
+        a = fit(txt(wrap(answer, 24), size=BODY_SIZE, color=TEAL, weight=BOLD, line_spacing=0.9)).next_to(qg, DOWN, buff=0.6)
+        scene.play(FadeIn(a, shift=UP * 0.2), run_time=0.5)
+    scene.pad_to(duration)
+
+
+def chat_bubbles(scene, messages: list, duration: float | None = None):
+    """A short text conversation: messages=[('left' or 'right', text)]. No faces, no names needed."""
+    bubbles = VGroup()
+    for side, s in messages:
+        right = side == "right"
+        t = txt(wrap(s, 20), size=SMALL_SIZE + 2, color=BG if right else TEXT, weight=BOLD, line_spacing=0.9)
+        b = RoundedRectangle(corner_radius=0.3, width=t.width + 0.6, height=t.height + 0.5,
+                             fill_color=TEAL if right else SURFACE_2, fill_opacity=1, stroke_width=0)
+        g = VGroup(b, t.move_to(b))
+        bubbles.add(g)
+    bubbles.arrange(DOWN, buff=0.35)
+    for g, (side, _) in zip(bubbles, messages):
+        if side == "right":
+            g.align_to([CONTENT_W / 2, 0, 0], RIGHT)
+        else:
+            g.align_to([-CONTENT_W / 2, 0, 0], LEFT)
+    bubbles.move_to([0, 1.0, 0], coor_mask=[0, 1, 0])
+    for g in bubbles:
+        scene.play(FadeIn(g, shift=UP * 0.25), run_time=0.4)
+        scene.wait(0.3)
+    scene.pad_to(duration)
