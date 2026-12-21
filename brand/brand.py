@@ -207,45 +207,16 @@ def old_vs_new(scene, old: str, new: str, old_label: str = "Before", new_label: 
     scene.pad_to(duration)
 
 
-_OPS = ("=", "\u00d7", "\u00f7", "+", "\u2212", "-")
-
-
 def formula_build(scene, steps: list[str], duration: float | None = None, highlight_last: bool = True,
                   t2c: dict | None = None):
-    """A calculation built line by line. The first line is the result's name ('Gratuity ='); each later line
-    starts with its operator ('× 15 days'), shown large in amber beside the term on a card."""
-    head = steps[0].rstrip(" =").strip() if steps[0].rstrip().endswith("=") else None
-    body = steps[1:] if head else steps
-    rows = VGroup()
-    for s in body:
-        op, term = ("", s)
-        for o in _OPS:
-            if s.startswith(o + " ") or s.startswith(o):
-                op, term = o, s[len(o):].strip()
-                break
-        ring = Circle(radius=0.48, stroke_color=AMBER if op else BG, stroke_width=4, fill_color=BG, fill_opacity=1)
-        badge = VGroup(ring)
-        if op:
-            badge.add(txt(op, size=TITLE_SIZE + 8, color=AMBER, weight=ULTRABOLD).move_to(ring))
-        t = txt(wrap(term, 18), size=BODY_SIZE + 4, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.9)
-        card = panel(max(CONTENT_W - 1.3, t.width + 0.8), max(1.25, t.height + 0.6))
-        t.move_to(card).align_to(card, LEFT).shift(RIGHT * 0.4)
-        rows.add(VGroup(badge, VGroup(card, t)).arrange(RIGHT, buff=0.3))
-    rows.arrange(DOWN, buff=0.35, aligned_edge=LEFT)
-    group = rows
-    if head:
-        ht = txt(head, size=TITLE_SIZE + 8, color=AMBER, weight=ULTRABOLD)
-        eq = txt("=", size=TITLE_SIZE + 8, color=TEXT, weight=ULTRABOLD)
-        hrow = VGroup(ht, eq).arrange(RIGHT, buff=0.3)
-        group = VGroup(hrow, rows).arrange(DOWN, buff=0.6, aligned_edge=LEFT)
-    _place(group)
-    if head:
-        scene.play(FadeIn(group[0], shift=UP * 0.2), run_time=0.5)
-    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in rows], lag_ratio=0.5), run_time=0.5 + 0.5 * len(rows))
+    """Lines of a calculation appear one under another; the last one gets circled."""
+    lines = VGroup(*[txt(s, size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}) for s in steps])
+    fit(lines.arrange(DOWN, buff=0.6, aligned_edge=LEFT)).move_to([0, 1.0, 0])
+    scene.play(LaggedStart(*[FadeIn(l, shift=UP * 0.2) for l in lines], lag_ratio=0.6), run_time=0.5 + 0.6 * len(steps))
     if highlight_last:
-        scene.play(rows[-1][1][0].animate.set_stroke(AMBER, width=5), run_time=0.5)
+        scene.play(Circumscribe(lines[-1], color=AMBER, stroke_width=6, buff=0.2), run_time=1.0)
     scene.pad_to(duration)
-    return group
+    return lines
 
 
 def two_column(scene, left_title: str, left_lines: list[str], right_title: str, right_lines: list[str],
@@ -352,45 +323,116 @@ def _place(group, heading=None, gap: float = 0.6):
     return group
 
 
-def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = None,
-              duration: float | None = None, fmt=inr):
-    """A total shrinking step by step: start=(label, value), steps=[(label, amount taken off)], end=(label, value).
-    Each row is a name and amount on one line with a thick bar under it on one shared scale."""
+def equation(scene, terms: list, ops: list, result: str, values: list | None = None, result_value: str | None = None,
+             duration: float | None = None, title: str | None = None):
+    """A real equation across the screen: tiles joined by big operators, then '= result' in amber.
+    terms=['Monthly wages', '26', '15', 'Years'], ops=['÷', '×', '×']; values (optional) put a worked number under each tile."""
     h = _heading(scene, title)
-    top = start[1] or 1
-    full_w = CONTENT_W
-    spec, level = [(start[0], 0, start[1], AMBER, "")], start[1]
-    for lab, amt in steps:
-        spec.append((lab, level - amt, level, CORAL, "\u2212 "))
-        level -= amt
-    spec.append((end[0], 0, end[1], GREEN, "= "))
-    rows = VGroup()
-    for i, (lab, lo, hi, col, sign) in enumerate(spec):
-        last = i == len(spec) - 1
-        big = i == 0 or last
-        name = txt(lab, size=SMALL_SIZE + 4, color=TEXT if big else MUTED, weight=BOLD if big else MEDIUM)
-        val = txt(sign + fmt(hi - lo), size=BODY_SIZE if big else SMALL_SIZE + 6, color=col, weight=ULTRABOLD)
-        if name.width + val.width > full_w - 0.4:
-            name.scale((full_w - 0.4 - val.width) / name.width)
-        line = VGroup(name, val)
-        name.move_to(ORIGIN, aligned_edge=LEFT).set_x(-full_w / 2 + name.width / 2)
-        val.set_x(full_w / 2 - val.width / 2).align_to(name, DOWN)
-        w = max(0.12, full_w * (hi - lo) / top)
-        track = Rectangle(width=full_w, height=0.22, fill_color=SURFACE_2, fill_opacity=1, stroke_width=0)
-        bar = Rectangle(width=w, height=0.22 if not (i == 0 or last) else 0.34, fill_color=col, fill_opacity=1, stroke_width=0)
-        track.next_to(line, DOWN, buff=0.18).set_x(0)
-        bar.move_to(track).set_x(-full_w / 2 + full_w * lo / top + w / 2)
-        rows.add(VGroup(line, track, bar))
-    rows.arrange(DOWN, buff=0.5)
-    for r, (lab, lo, hi, col, sign) in zip(rows, spec):
-        r[1].set_x(0)
-        r[2].set_x(-full_w / 2 + full_w * lo / top + r[2].width / 2)
-    sep = Line(LEFT * full_w / 2, RIGHT * full_w / 2, color=BORDER, stroke_width=3).next_to(rows[-1], UP, buff=0.25)
-    whole = VGroup(rows, sep)
+    n = len(terms)
+    op_w = 0.62
+    tile_w = (CONTENT_W - op_w * (n - 1)) / n
+    tiles = VGroup()
+    for i, t in enumerate(terms):
+        lab = txt(wrap(t, 8), size=SMALL_SIZE + 2, weight=ULTRABOLD, line_spacing=0.85)
+        box = RoundedRectangle(corner_radius=0.2, width=tile_w, height=1.7, fill_color=SURFACE_2, fill_opacity=1,
+                               stroke_color=TEAL, stroke_width=4)
+        if lab.width > tile_w - 0.2:
+            lab.scale_to_fit_width(tile_w - 0.2)
+        tile = VGroup(box, lab.move_to(box))
+        if values:
+            v = txt(values[i], size=SMALL_SIZE - 2, color=TEAL, weight=BOLD)
+            if v.width > tile_w:
+                v.scale_to_fit_width(tile_w)
+            v.next_to(box, DOWN, buff=0.22)
+            tile.add(v)
+        tiles.add(tile)
+    row = VGroup()
+    opm = VGroup()
+    for i, tile in enumerate(tiles):
+        row.add(tile)
+        if i < n - 1:
+            o = txt(ops[i], size=TITLE_SIZE + 16, color=AMBER, weight=ULTRABOLD)
+            opm.add(o)
+            row.add(o)
+    row.arrange(RIGHT, buff=0.06)
+    for o, a, b in zip(opm, tiles[:-1], tiles[1:]):
+        o.move_to([(a[0].get_right()[0] + b[0].get_left()[0]) / 2, a[0].get_y(), 0])
+    eq = txt("=", size=TITLE_SIZE + 40, color=AMBER, weight=ULTRABOLD)
+    res = txt(result, size=TITLE_SIZE + 4, color=BG, weight=ULTRABOLD)
+    rbox = RoundedRectangle(corner_radius=0.25, width=max(4.2, res.width + 1.0), height=1.9, fill_color=AMBER,
+                            fill_opacity=1, stroke_width=0)
+    rtile = VGroup(rbox, res.move_to(rbox))
+    if result_value:
+        rv = txt(result_value, size=BODY_SIZE + 8, color=AMBER, weight=ULTRABOLD).next_to(rbox, DOWN, buff=0.3)
+        rtile.add(rv)
+    bottom = VGroup(eq, rtile).arrange(RIGHT, buff=0.45)
+    whole = VGroup(row, bottom).arrange(DOWN, buff=0.9)
     _place(whole, h)
-    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in rows[:-1]], lag_ratio=0.35), run_time=0.5 + 0.35 * len(rows))
-    scene.play(Create(sep), FadeIn(rows[-1], shift=UP * 0.2), run_time=0.6)
-    scene.play(Indicate(rows[-1][0][1], color=GREEN, scale_factor=1.12), run_time=0.7)
+    for i, tile in enumerate(tiles):
+        scene.play(FadeIn(tile, shift=UP * 0.2), *([FadeIn(opm[i - 1], scale=0.6)] if i else []), run_time=0.45)
+    scene.play(FadeIn(eq, scale=0.6), run_time=0.3)
+    scene.play(GrowFromCenter(rtile), run_time=0.6)
+    scene.play(Indicate(rtile, color=AMBER, scale_factor=1.06), run_time=0.6)
+    scene.pad_to(duration)
+
+
+def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = None, base: float = 0,
+              duration: float | None = None, fmt=inr, short=None):
+    """A true waterfall chart: a tall starting column, floating red steps down (each starting where the last ended,
+    joined by thin connectors), and a green end column. base > 0 starts the axis above zero, shown with a break mark,
+    so small steps stay visible. short(value) formats the amounts on the bars (defaults to fmt)."""
+    h = _heading(scene, title)
+    short = short or fmt
+    cols = [(start[0], base, start[1], AMBER, "")]
+    level = start[1]
+    for lab, amt in steps:
+        cols.append((lab, level - amt, level, CORAL, "\u2212"))
+        level -= amt
+    cols.append((end[0], base, end[1], GREEN, ""))
+    n = len(cols)
+    gap = 0.22
+    cw = (CONTENT_W - gap * (n - 1)) / n
+    H = 6.2
+    Y = lambda v: H * (v - base) / ((start[1] - base) or 1)
+    bars, amts, names, links = VGroup(), VGroup(), VGroup(), VGroup()
+    for i, (lab, lo, hi, col, sign) in enumerate(cols):
+        x = -CONTENT_W / 2 + cw / 2 + i * (cw + gap)
+        hgt = max(0.08, Y(hi) - Y(lo))
+        b = Rectangle(width=cw, height=hgt, fill_color=col, fill_opacity=1, stroke_width=0).move_to([x, Y(lo) + hgt / 2, 0])
+        bars.add(b)
+        a = txt(sign + short(hi if col != CORAL else hi - lo), size=SMALL_SIZE - 2, color=col, weight=ULTRABOLD)
+        if a.width > cw + gap * 0.6:
+            a.scale_to_fit_width(cw + gap * 0.6)
+        a.next_to(b, DOWN if col == CORAL else UP, buff=0.12)
+        amts.add(a)
+        nm = txt(wrap(lab, 9), size=SMALL_SIZE - 6, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.85)
+        if nm.width > cw - 0.04:
+            nm.scale_to_fit_width(cw - 0.04)
+        nm.move_to([x, -0.55, 0], aligned_edge=UP)
+        names.add(nm)
+    for i in range(n - 1):
+        y = Y(cols[i][1] if cols[i][3] == CORAL else cols[i][2])
+        if i == n - 2:
+            y = Y(cols[i][1])
+        links.add(DashedLine(bars[i].get_right() * [1, 0, 0] + [0, y, 0], bars[i + 1].get_left() * [1, 0, 0] + [0, y, 0],
+                             color=MUTED, stroke_width=3, dash_length=0.08))
+    axis = Line([-CONTENT_W / 2 - 0.1, 0, 0], [CONTENT_W / 2 + 0.1, 0, 0], color=BORDER, stroke_width=4)
+    extra = VGroup()
+    if base > 0:
+        zig = VMobject(color=MUTED, stroke_width=4).set_points_as_corners(
+            [[-CONTENT_W / 2 - 0.1, -0.12, 0], [-CONTENT_W / 2 + 0.05, 0.08, 0], [-CONTENT_W / 2 + 0.2, -0.12, 0], [-CONTENT_W / 2 + 0.35, 0.08, 0]])
+        note = txt("Axis starts at " + fmt(base), size=SMALL_SIZE - 8, color=MUTED, weight=MEDIUM).next_to(names, DOWN, buff=0.3)
+        extra.add(zig, note)
+    whole = VGroup(bars, amts, names, links, axis, extra)
+    _place(whole, h)
+    scene.add(axis, extra)
+    scene.play(GrowFromEdge(bars[0], DOWN), FadeIn(names[0]), run_time=0.6)
+    scene.play(FadeIn(amts[0], shift=UP * 0.1), run_time=0.3)
+    for i in range(1, n):
+        scene.play(Create(links[i - 1]), run_time=0.2)
+        scene.play(GrowFromEdge(bars[i], UP if cols[i][3] == CORAL else DOWN), FadeIn(names[i]), run_time=0.45)
+        scene.play(FadeIn(amts[i], shift=UP * 0.1), run_time=0.2)
+    scene.play(Indicate(VGroup(bars[-1], amts[-1]), color=GREEN, scale_factor=1.05), run_time=0.6)
     scene.pad_to(duration)
 
 
