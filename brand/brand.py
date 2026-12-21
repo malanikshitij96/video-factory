@@ -874,3 +874,55 @@ def chat_bubbles(scene, messages: list, duration: float | None = None):
         scene.play(FadeIn(g, shift=UP * 0.25), run_time=0.4)
         scene.wait(0.3)
     scene.pad_to(duration)
+
+
+def route_map(scene, stops: list, current: int, title: str | None = None, duration: float | None = None):
+    """Progress through a multi-part video as a winding route: stops=[(name, line)], current = stop number from 1.
+    Finished stops are greyed with a tick, the current stop is lit in amber, later stops are dim."""
+    h = _heading(scene, title)
+    n = len(stops)
+    ys = [3.4 - i * (7.4 / max(1, n - 1)) for i in range(n)]
+    xs = [(-1.9 if i % 2 == 0 else 1.9) for i in range(n)]
+    pts = [np.array([x, y, 0]) for x, y in zip(xs, ys)]
+    segs = VGroup()
+    for i in range(n - 1):
+        a, b = pts[i], pts[i + 1]
+        path = CubicBezier(a, a + DOWN * 2.2, b + UP * 2.2, b)
+        done = i + 1 < current
+        if done:
+            path.set_stroke(TEAL, width=14)
+        else:
+            path = DashedVMobject(path.set_stroke(BORDER, width=10), num_dashes=18)
+        segs.add(path)
+    stops_g, labels = VGroup(), VGroup()
+    for i, ((name, line), p) in enumerate(zip(stops, pts), 1):
+        state = "done" if i < current else ("now" if i == current else "next")
+        r = 0.62 if state == "now" else 0.48
+        col = {"done": MUTED, "now": AMBER, "next": BORDER}[state]
+        disc = Circle(radius=r, fill_color=col if state != "next" else BG, fill_opacity=1,
+                      stroke_color=col if state != "next" else MUTED, stroke_width=6).move_to(p)
+        if state == "done":
+            mark = VMobject(color=BG, stroke_width=10).set_points_as_corners([[-0.2, 0, 0], [-0.05, -0.17, 0], [0.24, 0.2, 0]]).move_to(p)
+        else:
+            mark = txt(str(i), size=BODY_SIZE + (8 if state == "now" else 0), color=BG if state == "now" else MUTED, weight=ULTRABOLD).move_to(p)
+        g = VGroup(disc, mark)
+        if state == "now":
+            g.add_to_back(Circle(radius=r + 0.28, stroke_color=AMBER, stroke_width=4, stroke_opacity=0.5).move_to(p))
+        stops_g.add(g)
+        tcol = {"done": MUTED, "now": TEXT, "next": MUTED}[state]
+        nm = txt(f"Layer {i}: {name}", size=BODY_SIZE - (0 if state == "now" else 6), color=AMBER if state == "now" else tcol, weight=ULTRABOLD)
+        ln = txt(wrap(line, 18), size=SMALL_SIZE, color=tcol, weight=MEDIUM, line_spacing=0.85)
+        lab = VGroup(nm, ln).arrange(DOWN, buff=0.12, aligned_edge=LEFT if p[0] < 0 else RIGHT)
+        if p[0] < 0:
+            lab.next_to(g, RIGHT, buff=0.35)
+        else:
+            lab.next_to(g, LEFT, buff=0.35)
+        if state != "now":
+            lab.set_opacity(0.6 if state == "done" else 0.45)
+        labels.add(lab)
+    whole = VGroup(segs, stops_g, labels)
+    _place(whole, h)
+    scene.add(segs, stops_g, labels)
+    cur = stops_g[current - 1]
+    scene.play(Indicate(cur, color=AMBER, scale_factor=1.15), run_time=0.8)
+    scene.pad_to(duration)

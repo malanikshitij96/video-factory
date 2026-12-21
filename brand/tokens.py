@@ -37,7 +37,7 @@ SAFE_BOTTOM_Y = -FRAME_H / 2 + UNSAFE_BOTTOM_PX / PX_PER_UNIT   # -4.67
 SIDE_MARGIN = 0.5
 CONTENT_W = FRAME_W - 2 * SIDE_MARGIN                              # 8.0 units wide
 CONTENT_TOP_Y = 5.0          # below the corner mark
-CONTENT_BOTTOM_Y = -2.4      # above the burned-in subtitles (two lines of 72 px)
+CONTENT_BOTTOM_Y = -4.2      # no subtitles (rule 11, 21 Dec 2026): content runs down to the bottom safe area
 
 # --- Text sizes (Manim font_size). Calibrated on the smoke-test render. ---
 TITLE_SIZE = 64
