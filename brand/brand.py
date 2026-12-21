@@ -876,7 +876,8 @@ def chat_bubbles(scene, messages: list, duration: float | None = None):
     scene.pad_to(duration)
 
 
-def route_map(scene, stops: list, current: int, title: str | None = None, duration: float | None = None):
+def route_map(scene, stops: list, current: int, title: str | None = None, duration: float | None = None,
+              label: str = "Layer"):
     """Progress through a multi-part video as a winding route: stops=[(name, line)], current = stop number from 1.
     Finished stops are greyed with a tick, the current stop is lit in amber, later stops are dim."""
     h = _heading(scene, title)
@@ -910,7 +911,7 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
             g.add_to_back(Circle(radius=r + 0.28, stroke_color=AMBER, stroke_width=4, stroke_opacity=0.5).move_to(p))
         stops_g.add(g)
         tcol = {"done": MUTED, "now": TEXT, "next": MUTED}[state]
-        nm = txt(f"Layer {i}: {name}", size=BODY_SIZE - (0 if state == "now" else 6), color=AMBER if state == "now" else tcol, weight=ULTRABOLD)
+        nm = txt(f"{label} {i}: {name}", size=BODY_SIZE - (0 if state == "now" else 6), color=AMBER if state == "now" else tcol, weight=ULTRABOLD)
         ln = txt(wrap(line, 18), size=SMALL_SIZE, color=tcol, weight=MEDIUM, line_spacing=0.85)
         lab = VGroup(nm, ln).arrange(DOWN, buff=0.12, aligned_edge=LEFT if p[0] < 0 else RIGHT)
         if p[0] < 0:
