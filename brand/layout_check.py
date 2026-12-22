@@ -12,8 +12,10 @@ Called from BrandScene.tear_down (after a scene's animations, when all its text 
   brand_twice      the PayWise India name shown more than once
   orphan_word      a wrapped sentence (4 words or more) whose last line is a single word
   image_too_small  a screenshot shown at less than half its own size, too small to read on a phone
-  unbalanced       content stuck in the top or bottom of the screen instead of centred
+  unbalanced       content stuck in the top or bottom half, leaving the other half empty
   too_full         the screen's content fills almost the whole safe area: cut words in the script
+  cards_mismatch   matched cards whose headings wrap to different numbers of lines
+  stray_mark       a tiny shape left on screen that belongs to no text (a leftover dot)
 Set LAYOUT_CHECK=off to render without the checks (for drafts only). Plain code: no AI is used.
 """
 from __future__ import annotations
@@ -133,11 +135,39 @@ def check(scene) -> list[str]:
         top = max(_box(m)[3] for m in content)
         bottom = min(_box(m)[1] for m in content)
         mid = (top + bottom) / 2
-        if abs(mid - CONTENT_MID_Y) > 1.6:
+        if abs(mid - CONTENT_MID_Y) > 1.0:   # half the screen left empty
             found.append("unbalanced")
         if top - bottom > (MAX_BLOCK_H if mark is not None else MAX_BLOCK_H + 1.4):
             found.append("too_full")
         if os.environ.get("LAYOUT_DEBUG"):
             print("[layout-debug] block height", round(top - bottom, 2))
+    # matched cards (same width, same top) must have headings that wrap to the same number of lines
+    rounded = [c for c in cards if isinstance(c, RoundedRectangle)]
+    for i, a in enumerate(rounded):
+        for b in rounded[i + 1:]:
+            ab, bb = _box(a), _box(b)
+            if abs(a.width - b.width) < 0.05 and abs(ab[3] - bb[3]) < 0.05:
+                def head_lines(cb):
+                    inside = [t for t in texts if cb[0] <= (_box(t)[0] + _box(t)[2]) / 2 <= cb[2]
+                              and cb[1] <= (_box(t)[1] + _box(t)[3]) / 2 <= cb[3]]
+                    if len(inside) < 2:   # a card with a single label (e.g. fan_out) has no heading to match
+                        return None
+                    top = max(inside, key=lambda t: _box(t)[3])
+                    return len([l for l in getattr(top, "original_text", "").split("\n") if l.strip()])
+                la, lb = head_lines(ab), head_lines(bb)
+                if la and lb and la != lb:
+                    found.append("cards_mismatch")
+
+    # stray marks: a tiny visible shape that is not part of any text (e.g. a leftover from an animation)
+    in_text = {id(m) for t in texts for m in t.get_family()}
+    for m in every:
+        if id(m) in in_text or isinstance(m, (Text, ImageMobject)) or not getattr(m, "points", np.zeros((0, 3))).size:
+            continue
+        if _visible(m) and max(m.width, m.height) < 0.08:
+            found.append("stray_mark")
+            if os.environ.get("LAYOUT_DEBUG"):
+                print("[layout-debug] stray mark:", type(m).__name__, [round(v, 2) for v in _box(m)])
+            break
+
     skip = getattr(scene, "layout_skip", set())
     return sorted(set(found) - set(skip))

@@ -151,19 +151,26 @@ class BrandScene(Scene):
 
 # ----------------------------------------------------------------------------- templates
 def title_card(scene, title: str, subtitle: str | None = None, duration: float | None = None,
-               accent: str = TEAL, t2c: dict | None = None):
+               accent: str = TEAL, t2c: dict | None = None, note: str | None = None, subtitle_t2c: dict | None = None):
     """One big statement, an accent underline, optional smaller line under it."""
     t = txt(wrap(title, 15), size=HEAD_SIZE, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.9)
     line = Line(LEFT * 1.2, RIGHT * 1.2, color=accent, stroke_width=8).next_to(t, DOWN, buff=0.5)
     parts = [t, line]
     if subtitle:
-        s = txt(wrap(subtitle, 22), size=BODY_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9).next_to(line, DOWN, buff=0.5)
+        s = txt(wrap(subtitle, 22), size=BODY_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9,
+                t2c=subtitle_t2c or {}).next_to(line, DOWN, buff=0.5)
         parts.append(s)
+    nt = None
+    if note:
+        nt = txt(wrap(note, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9).next_to(parts[-1], DOWN, buff=0.6)
+        parts.append(nt)
     centre_y(VGroup(*parts)).set_x(0)
     scene.play(Write(t), run_time=min(1.4, 0.12 * len(title.split()) + 0.6))
     scene.play(Create(line), run_time=0.4)
     if subtitle:
         scene.play(FadeIn(s, shift=UP * 0.2), run_time=0.5)
+    if nt:
+        scene.play(FadeIn(nt), run_time=0.3)
     scene.pad_to(duration)
 
 
@@ -289,14 +296,14 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
         # "label  amount" steps: labels wrap on the left, amounts line up on the right edge of the grid
         lines = VGroup()
         amt_w = max(txt(s.partition("  ")[2].strip() or "0", size=BODY_SIZE, weight=ULTRABOLD).width for s in steps)
-        chars = max(8, int((GRID_RIGHT - 0.1 - BODY_LEFT - amt_w - 0.5) / 0.31))   # about 0.31 units a character at body size
+        chars = max(8, int((GRID_RIGHT - 0.25 - BODY_LEFT - amt_w - 0.5) / 0.31))   # about 0.31 units a character at body size
         for s in steps:
             lab, _, amt = s.partition("  ")
             l = txt(wrap(lab.strip(), chars), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9)
             row = VGroup(l)
             if amt.strip():
                 a = txt(amt.strip(), size=BODY_SIZE, weight=ULTRABOLD, t2c=t2c or {})
-                a.move_to([GRID_RIGHT - 0.1 - a.width / 2, l.get_top()[1] - a.height / 2, 0])
+                a.move_to([GRID_RIGHT - 0.25 - a.width / 2, l.get_top()[1] - a.height / 2, 0])
                 l.move_to([BODY_LEFT + l.width / 2, l.get_y(), 0])
                 row.add(a)
             else:
@@ -306,7 +313,7 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
         for row in lines:
             row[0].set_x(BODY_LEFT + row[0].width / 2)
             if len(row) > 1:
-                row[1].set_x(GRID_RIGHT - 0.1 - row[1].width / 2)
+                row[1].set_x(GRID_RIGHT - 0.25 - row[1].width / 2)
     else:
         lines = VGroup(*[txt(s, size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}) for s in steps])
         lines.arrange(DOWN, buff=0.6, aligned_edge=LEFT)
@@ -321,7 +328,9 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
         body_left(group)
     scene.play(LaggedStart(*[FadeIn(l, shift=UP * 0.2) for l in lines], lag_ratio=0.6), run_time=0.5 + 0.6 * len(steps))
     if highlight_last:
-        scene.play(Circumscribe(lines[-1], color=AMBER, stroke_width=6, buff=0.2), run_time=1.0)
+        box = SurroundingRectangle(lines[-1], color=AMBER, stroke_width=5, buff=0.15, corner_radius=0.15)
+        group.add(box)
+        scene.play(Create(box), run_time=0.6)
     if n:
         scene.play(FadeIn(n, shift=UP * 0.15), run_time=0.4)
     return group
@@ -329,27 +338,41 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
 
 def two_column(scene, left_title: str, left_lines: list[str], right_title: str, right_lines: list[str],
                duration: float | None = None, left_color: str = CORAL, right_color: str = TEAL, note: str | None = None):
-    """Two cards side by side, e.g. permanent vs fixed-term. Both cards use the same heading size, the same body
-    size and the same top line; long lines wrap inside the card, never shrink. A note sits under both cards."""
-    card_w = CONTENT_W / 2 - 0.15
+    """Two matched cards, e.g. wages vs outside wages. Both cards use the same heading size (one line), the same item
+    size and the same height. Side by side when everything fits on half the width; otherwise one above the other at
+    full width, so nothing wraps unevenly or shrinks."""
+    half_w = CONTENT_W / 2 - 0.15
+    inner = lambda w: w - 0.6
+
+    def fits(width):
+        heads_ok = all(txt(t, size=BODY_SIZE, weight=ULTRABOLD).width <= inner(width) for t in (left_title, right_title))
+        items_ok = all(txt(l, size=BODY_SIZE, weight=MEDIUM).width <= inner(width) for l in left_lines + right_lines)
+        return heads_ok and items_ok
+
+    side = fits(half_w)
+    card_w = half_w if side else CONTENT_W
 
     def card(title, lines, color):
-        head = txt(wrap(title, 9), size=BODY_SIZE, color=color, weight=ULTRABOLD, line_spacing=0.9)
-        body = VGroup(*[txt(wrap(l, 13), size=NOTE_SIZE, weight=SEMIBOLD, line_spacing=0.9) for l in lines])
-        body.arrange(DOWN, buff=0.35, aligned_edge=LEFT)
+        head = txt(title, size=BODY_SIZE, color=color, weight=ULTRABOLD)
+        body = VGroup(*[txt(wrap(l, 22), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9) for l in lines])
+        body.arrange(DOWN, buff=0.3, aligned_edge=LEFT)
         return head, body
 
     lh, lb = card(left_title, left_lines, left_color)
     rh, rb = card(right_title, right_lines, right_color)
     head_h = max(lh.height, rh.height)
-    box_h = 0.5 + head_h + 0.5 + max(lb.height, rb.height) + 0.6
+    box_h = 0.45 + head_h + 0.4 + max(lb.height, rb.height) + 0.5
     cols = VGroup()
     for head, body, color in ((lh, lb, left_color), (rh, rb, right_color)):
         box = panel(card_w, box_h, stroke=color)
-        head.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * 0.5, aligned_edge=UL)
-        body.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * (1.0 + head_h), aligned_edge=UL)
+        head.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * 0.45, aligned_edge=UL)
+        body.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * (0.85 + head_h), aligned_edge=UL)
         cols.add(VGroup(box, head, body))
-    cols.arrange(RIGHT, buff=0.3, aligned_edge=UP).set_x(0)
+    if side:
+        cols.arrange(RIGHT, buff=0.3, aligned_edge=UP)
+    else:
+        cols.arrange(DOWN, buff=0.4)
+    cols.set_x(0)
     group = VGroup(cols)
     n = None
     if note:
@@ -357,8 +380,8 @@ def two_column(scene, left_title: str, left_lines: list[str], right_title: str, 
         n.next_to(cols, DOWN, buff=0.5).align_to(cols, LEFT)
         group.add(n)
     centre_y(group)
-    scene.play(FadeIn(cols[0], shift=RIGHT * 0.3), run_time=0.5)
-    scene.play(FadeIn(cols[1], shift=LEFT * 0.3), run_time=0.5)
+    scene.play(FadeIn(cols[0], shift=RIGHT * 0.3 if side else DOWN * 0.2), run_time=0.5)
+    scene.play(FadeIn(cols[1], shift=LEFT * 0.3 if side else UP * 0.2), run_time=0.5)
     if n:
         scene.play(FadeIn(n), run_time=0.3)
     scene.pad_to(duration)
@@ -563,13 +586,13 @@ def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = 
 
 
 def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | None = None, shown: int = 0,
-                   base: float = 0, start_note: str | None = None, tag: str | None = None,
-                   duration: float | None = None, fmt=inr):
-    """A waterfall laid out in rows for a phone screen: a starting bar, then floating red steps down, then the end
-    bar, each row named above its bar with the amount beside it. Rows 1..shown are already on screen (from the
-    screen before); rows up to `upto` appear now, so one waterfall can build across several spoken lines.
-    The layout is worked out from all rows, so nothing moves between those screens. base > 0 starts the scale
-    above zero, so small steps stay visible (said in the tag)."""
+                   base: float = 0, tag: str | None = None, duration: float | None = None, fmt=inr):
+    """A waterfall laid out in rows for a phone screen: a starting bar, then red steps down, then the end bar.
+    Every row starts at the same left edge: a step's red part sits on a faint bar showing what is left after it.
+    Each row is named above its bar, with the amount beside it. Rows 1..shown are already on screen (from the
+    screen before); rows up to `upto` appear now, so one waterfall can build across several spoken lines. The layout
+    is worked out from all rows, so nothing moves between those screens. base > 0 starts the scale above zero so
+    small steps stay visible; the axis then carries that starting amount as a plain label."""
     rows_data = [(start[0], base, start[1], AMBER, "")]
     level = start[1]
     for lab, amt in steps:
@@ -578,57 +601,69 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
     rows_data.append((end[0], base, end[1], GREEN, ""))
     n = len(rows_data)
     upto = n if upto is None else upto
-    bar_w = 3.9
-    X = lambda v: GRID_LEFT + 0.2 + bar_w * (v - base) / ((start[1] - base) or 1)
-    rows = VGroup()
+    left, bar_w, bar_h = GRID_LEFT + 0.2, 3.9, 0.5
+    X = lambda v: left + bar_w * (v - base) / ((start[1] - base) or 1)
+    rows, y = VGroup(), 0.0
     for i, (lab, lo, hi, col, sign) in enumerate(rows_data):
         name = txt(wrap(lab, 30), size=NOTE_SIZE, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.9)
-        w = max(0.08, X(hi) - X(lo))
-        bar = Rectangle(width=w, height=0.45, fill_color=col, fill_opacity=1, stroke_width=0)
-        bar.move_to([X(lo) + w / 2, 0, 0])
+        x0 = X(lo)
+        w = max(0.14, X(hi) - x0)
+        if col == CORAL and X(hi) - x0 < 0.14:
+            x0 = X(hi) - w   # a very small step is drawn just wide enough to see, ending at the right level
+        bar = Rectangle(width=w, height=bar_h, fill_color=col, fill_opacity=1, stroke_width=0)
+        ghost = Rectangle(width=max(0.001, x0 - left), height=bar_h, fill_color=SURFACE_2, fill_opacity=1 if col == CORAL else 0, stroke_opacity=0,
+                          stroke_width=0)
         amt = txt(sign + fmt(hi - lo if col == CORAL else hi), size=BODY_SIZE, color=col, weight=ULTRABOLD)
+        name.move_to([left + name.width / 2, y - name.height / 2, 0])
+        y = name.get_bottom()[1] - 0.15
+        row_h = max(bar_h, amt.height)
+        bar.move_to([x0 + w / 2, y - row_h / 2, 0])
+        ghost.move_to([left + ghost.width / 2, bar.get_y(), 0])
         amt.next_to(bar, RIGHT, buff=0.25)
-        name.next_to(VGroup(bar, amt), UP, buff=0.1).set_x(GRID_LEFT + 0.2 + name.width / 2)   # clear of the amount too
-        row = VGroup(name, bar, amt)
-        if i == 0 and start_note:
-            sn = txt(wrap(start_note, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
-            sn.next_to(name, UP, buff=0.2).set_x(GRID_LEFT + 0.2 + sn.width / 2)
-            row.add(sn)
-        rows.add(row)
-    for i in range(1, n):
-        rows[i].next_to(rows[i - 1], DOWN, buff=0.25)
-        for part in rows[i]:
-            part.set_x(part.get_x())
-    for i, (lab, lo, hi, col, sign) in enumerate(rows_data):   # bars keep their scale position after arranging
-        bar, amt, name = rows[i][1], rows[i][2], rows[i][0]
-        bar.set_x(X(lo) + bar.width / 2)
-        amt.next_to(bar, RIGHT, buff=0.25)
-        name.set_x(GRID_LEFT + 0.2 + name.width / 2)
-    links = VGroup()   # no connector lines: they would cross the row names
-    group = VGroup(rows, links)
-    t = None
-    if tag:
-        t = txt(wrap(tag, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
-        t.next_to(rows, DOWN, buff=0.5).set_x(GRID_LEFT + 0.2 + t.width / 2)
-        group.add(t)
-    centre_y(group)
-    if upto < n:
-        scene.layout_skip = {"unbalanced"}   # the rest of the waterfall arrives on the next screens
-    for i in range(min(shown, upto)):
-        scene.add(rows[i])
-        if 0 < i + 1 <= len(links) and i + 1 < min(shown, upto):
-            scene.add(links[i])
-    if t is not None and shown:
+        y = y - row_h - 0.4
+        rows.add(VGroup(name, bar, amt, ghost))
+    def axis_for(k):
+        """The scale's axis down the left edge of the first k rows, labelled with where the scale starts."""
+        if base <= 0:
+            return VGroup()
+        vis = VGroup(*rows[:k])
+        a = VGroup(Line([left, vis.get_top()[1] + 0.1, 0], [left, vis.get_bottom()[1] - 0.1, 0], color=BORDER, stroke_width=4))
+        a.add(txt("Scale from " + fmt(base), size=NOTE_SIZE, color=MUTED, weight=MEDIUM).next_to(a[0], DOWN, buff=0.2, aligned_edge=LEFT))
+        return a
+
+    def offset(k):
+        """How far to move the rows so that the first k rows, with their axis, sit centred on the screen."""
+        block = VGroup(*rows[:k], axis_for(k))
+        if tag:
+            block.add(txt(wrap(tag, 32), size=NOTE_SIZE).next_to(block, DOWN, buff=0.4))
+        target = block.copy()
+        centre_y(target)
+        return target.get_center()[1] - block.get_center()[1]
+
+    # each screen shows its rows centred; rows already on screen glide to their new place before the next ones appear
+    before, after = (offset(shown) if shown else None), offset(upto)
+    t = txt(wrap(tag, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9) if tag else None
+    if shown:
+        rows.shift(UP * before)
+        old_axis = axis_for(shown)
+        scene.add(*rows[:shown], old_axis)
+        rows.shift(UP * (after - before))
+        new_axis = axis_for(upto)
+        rows.shift(UP * (before - after))
+        scene.play(*[r.animate.shift(UP * (after - before)) for r in rows[:shown]], ReplacementTransform(old_axis, new_axis),
+                   run_time=0.5)
+        rows[shown:].shift(UP * (after - before))
+    else:
+        rows.shift(UP * after)
+        new_axis = axis_for(upto)
+        scene.play(FadeIn(new_axis), run_time=0.3)
+    if t is not None:
+        t.next_to(VGroup(*rows[:upto], new_axis), DOWN, buff=0.4).set_x(left + t.width / 2)
         scene.add(t)
     for i in range(shown, upto):
-        if i > 0 and i - 1 < len(links):
-            scene.play(Create(links[i - 1]), run_time=0.2)
-        elif i > 0 and rows_data[i][3] == GREEN:
-            pass
-        scene.play(GrowFromEdge(rows[i][1], LEFT if rows_data[i][3] != CORAL else RIGHT),
-                   FadeIn(VGroup(*[p for j, p in enumerate(rows[i]) if j != 1])), run_time=0.5)
-        if i == 0 and t is not None:
-            scene.play(FadeIn(t), run_time=0.3)
+        scene.play(FadeIn(VGroup(rows[i][0], rows[i][3])), GrowFromEdge(rows[i][1], LEFT if rows_data[i][3] != CORAL else RIGHT),
+                   run_time=0.5)
+        scene.play(FadeIn(rows[i][2], shift=LEFT * 0.1), run_time=0.25)
     if upto == n:
         scene.play(Indicate(VGroup(rows[-1][1], rows[-1][2]), color=GREEN, scale_factor=1.05), run_time=0.6)
     scene.pad_to(duration)
@@ -712,7 +747,8 @@ def breakup(scene, total_label: str, parts: list, title: str | None = None, dura
 
 
 def _grid(cells: list[list[str]], col_w: list[float], row_h: float = 0.8, head_color: str = MUTED,
-          highlight: tuple | None = None, hl_color: str = AMBER, size: float = SMALL_SIZE):
+          highlight: tuple | None = None, hl_color: str = AMBER, size: float = SMALL_SIZE,
+          label_size: float | None = None):
     """A table of text cells on cards. Row 0 is the header. Returns (group, highlight box or None)."""
     g, hl = VGroup(), None
     y = 0.0
@@ -724,7 +760,9 @@ def _grid(cells: list[list[str]], col_w: list[float], row_h: float = 0.8, head_c
                             stroke_color=BORDER, stroke_width=2).move_to([x + w / 2, -y - row_h / 2, 0])
             col = head_color if r == 0 else (TEXT if c == 0 else TEXT)
             # one line per cell, never wrapped or shrunk; a cell too narrow fails the layout check
-            t = txt(cell, size=size, color=col, weight=BOLD if r == 0 or c == 0 else MEDIUM)
+            label = r == 0 or c == 0
+            t = txt(cell, size=(label_size if label and label_size else size), color=col,
+                    weight=BOLD if label else MEDIUM, line_spacing=0.85)
             t.move_to(box)
             cell_g = VGroup(box, t)
             g.add(cell_g)
@@ -758,12 +796,19 @@ def comparison_table(scene, headers: list, rows: list, title: str | None = None,
     h = _heading(scene, title)
     n = len(headers)
     cells = [list(headers)] + [list(r) for r in rows]
-    need = [max(txt(str(r[c]), size=SMALL_SIZE, weight=BOLD).width for r in cells) + 0.4 for c in range(n)]
+    sz = lambda r, c: NOTE_SIZE if (r == 0 or c == 0) else BODY_SIZE
+    need = [max(txt(str(row[c]), size=sz(k, c), weight=BOLD).width for k, row in enumerate(cells)) + 0.3 for c in range(n)]
+    if sum(need) > CONTENT_W:   # row labels may take two lines before anything else gives
+        for row in cells[1:]:
+            row[0] = wrap(str(row[0]), max(4, len(str(row[0])) // 2 + 1))
+        need[0] = max(txt(str(row[0]), size=NOTE_SIZE, weight=BOLD, line_spacing=0.85).width for row in cells) + 0.3
     spare = max(0.0, CONTENT_W - sum(need))
     col_w = [w + spare / n for w in need]   # wider than the screen only if the text is: the check then fails it
     # highlight: one (row, column) or a list of them, e.g. both "same result" cells
     marks = [] if not highlight else ([tuple(highlight)] if not isinstance(highlight[0], (list, tuple)) else [tuple(x) for x in highlight])
-    g, _ = _grid([list(headers)] + [list(r) for r in rows], col_w, row_h=0.95, highlight=marks[0] if marks else None)
+    wrapped = any("\n" in str(row[0]) for row in cells)
+    g, _ = _grid(cells, col_w, row_h=1.3 if wrapped else 1.0, highlight=marks[0] if marks else None,
+                 size=BODY_SIZE, label_size=NOTE_SIZE)
     for r, c in marks[1:]:
         g[r * n + c][1].set_color(AMBER)
     _place(g, h)
@@ -1203,7 +1248,7 @@ def app_cta(scene, image: str, title: str = "Learn it free on PayWise India", ur
     w = src.width
     crop = src.crop((0, 0, w, min(src.height, int(w * 1.05))))   # the top of the app, big enough to read
     shot = ImageMobject(np.array(crop))
-    shot.width = 5.6
+    shot.width = 7.4 if crop.width > crop.height * 1.3 else 5.6   # a wide crop (one control) is shown larger
     frame = RoundedRectangle(corner_radius=0.35, width=shot.width + 0.3, height=shot.height + 0.3,
                              fill_color=SURFACE, fill_opacity=1, stroke_color=TEAL, stroke_width=5).move_to(shot)
     u = txt(url, size=BODY_SIZE, color=TEAL, weight=ULTRABOLD)
