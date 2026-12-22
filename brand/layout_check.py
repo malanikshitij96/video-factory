@@ -139,4 +139,5 @@ def check(scene) -> list[str]:
             found.append("too_full")
         if os.environ.get("LAYOUT_DEBUG"):
             print("[layout-debug] block height", round(top - bottom, 2))
-    return sorted(set(found))
+    skip = getattr(scene, "layout_skip", set())
+    return sorted(set(found) - set(skip))

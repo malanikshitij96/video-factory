@@ -6,12 +6,13 @@ Each storyboard scene names a template from brand/brand.py and gives its content
   bullets     {heading?, items, t2c?, note?}
   big_number  {value, label?, caption?}
   old_vs_new  {old, new, old_label?, new_label?}
-  formula     {steps, t2c?, highlight_last?}
+  formula     {steps, t2c?, highlight_last?, note?}  "label  amount" steps (two spaces) line the amounts up
+              on the right; a "---" step shows the first sum, then the second sum in its place
   two_column  {left_title, left_lines, right_title, right_lines, left_color?, right_color?}
   bar_chart   {labels, values, title?, colors?, unit? ("lakh" shows 18 as ₹18L)}
   outro       {}
 Any other template in brand/brand.py can be named directly (route_map, question_card, steps, myth_fact,
-comparison_table, equation, waterfall, cover_card, app_cta ...); its content keys are that template's
+comparison_table, equation, waterfall, waterfall_rows, fan_out, cover_card, app_cta ...); its content keys are that template's
 arguments. A content key named "image" is a file inside the video folder (e.g. assets/paywise-home.png).
 Colour names are brand names: TEAL, AMBER, CORAL, INDIGO, GREEN, TEXT, MUTED.
 
