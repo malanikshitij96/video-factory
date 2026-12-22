@@ -24,6 +24,7 @@ def _check(r: requests.Response, what: str) -> dict:
             msg = r.json().get("error", {}).get("message", "")
         except ValueError:
             msg = ""
+        msg = msg or r.text   # the upload address answers in its own format: show what it said
         raise SystemExit(f"Instagram {what} failed ({r.status_code}): {msg[:200]}")
     return r.json()
 
