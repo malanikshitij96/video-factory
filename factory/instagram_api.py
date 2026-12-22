@@ -1,7 +1,12 @@
-"""Instagram Reels through Meta's Instagram API with Instagram Login (no Facebook Page needed).
+"""Instagram Reels through Meta's Instagram API with Unified Login (no Facebook Page needed).
+
+Since late 2026 new Meta apps can't use the older "Instagram Login"; they use Unified Login, which
+needs the app to belong to a business portfolio. Its token (a business system user token, set to
+never expire) goes in the IG_ACCESS_TOKEN secret. The Instagram account number is looked up from the
+token, so IG_USER_ID is optional.
 
 Meta fetches the video from a public address, so the caller opens a Drive share link only for
-the minutes Meta needs it, then closes it. Environment: IG_USER_ID, IG_ACCESS_TOKEN.
+the minutes Meta needs it, then closes it.
 """
 from __future__ import annotations
 
@@ -10,7 +15,7 @@ import time
 
 import requests
 
-GRAPH = "https://graph.instagram.com"
+GRAPH = "https://graph.facebook.com/v26.0"
 
 
 def _check(r: requests.Response, what: str) -> dict:
@@ -23,8 +28,31 @@ def _check(r: requests.Response, what: str) -> dict:
     return r.json()
 
 
+def _token() -> str:
+    tok = os.environ.get("IG_ACCESS_TOKEN", "").strip()
+    if not tok:
+        raise SystemExit("The IG_ACCESS_TOKEN secret is missing.")
+    return tok
+
+
+def accounts() -> list[str]:
+    """Instagram account numbers this token was given."""
+    r = requests.get(f"{GRAPH}/me/assigned_instagram_accounts", params={"access_token": _token()}, timeout=30)
+    return [str(a["id"]) for a in _check(r, "account lookup").get("data", []) if a.get("id")]
+
+
+def user_id() -> str:
+    uid = os.environ.get("IG_USER_ID", "").strip()
+    if uid:
+        return uid
+    ids = accounts()
+    if len(ids) != 1:
+        raise SystemExit(f"The token has {len(ids)} Instagram accounts; save the one to post to as IG_USER_ID.")
+    return ids[0]
+
+
 def post_reel(video_url: str, caption: str, share_to_feed: bool = True) -> str:
-    user, tok = os.environ["IG_USER_ID"], os.environ["IG_ACCESS_TOKEN"]
+    user, tok = user_id(), _token()
     r = requests.post(f"{GRAPH}/{user}/media", data={"media_type": "REELS", "video_url": video_url,
                                                       "caption": caption[:2200], "share_to_feed": str(share_to_feed).lower(),
                                                       "access_token": tok}, timeout=60)
@@ -46,15 +74,16 @@ def post_reel(video_url: str, caption: str, share_to_feed: bool = True) -> str:
 
 
 def check() -> str:
-    """Read-only check that the token works and belongs to IG_USER_ID. Posts nothing."""
-    me = _check(requests.get(f"{GRAPH}/me", params={"fields": "user_id,account_type",
-                                                     "access_token": os.environ["IG_ACCESS_TOKEN"]}, timeout=30), "sign-in check")
-    same = str(me.get("user_id")) == os.environ.get("IG_USER_ID", "").strip()
-    return f"token works; account type {me.get('account_type', 'unknown')}; IG_USER_ID {'matches' if same else 'does NOT match'}"
+    """Read-only check that the token works and reaches one Instagram account. Posts nothing."""
+    ids = accounts()
+    set_id = os.environ.get("IG_USER_ID", "").strip()
+    note = f"{len(ids)} Instagram account(s) linked"
+    if set_id:
+        note += "; IG_USER_ID " + ("matches" if set_id in ids else "does NOT match")
+    acc = user_id()
+    info = _check(requests.get(f"{GRAPH}/{acc}", params={"fields": "id", "access_token": _token()}, timeout=30), "account read")
+    return f"token works; {note}; account readable: {'yes' if info.get('id') else 'no'}"
 
 
 def refresh_token() -> str:
-    """Instagram sign-in tokens last 60 days; this returns a fresh one (the caller saves it)."""
-    r = requests.get(f"{GRAPH}/refresh_access_token",
-                     params={"grant_type": "ig_refresh_token", "access_token": os.environ["IG_ACCESS_TOKEN"]}, timeout=30)
-    return _check(r, "token refresh")["access_token"]
+    raise SystemExit("Unified Login tokens set to never expire need no renewal.")

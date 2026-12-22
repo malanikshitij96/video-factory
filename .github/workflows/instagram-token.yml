@@ -3,8 +3,7 @@
 name: Renew Instagram sign-in
 on:
   workflow_dispatch:
-  schedule:
-    - cron: "17 3 1 * *"
+  # No timer: the Unified Login token is set to never expire (22 Dec 2026), so it needs no renewal.
 permissions:
   contents: read
 jobs:
