@@ -57,9 +57,13 @@ def post_reel_file(video: "os.PathLike", caption: str, share_to_feed: bool = Tru
     r = requests.post(f"{GRAPH}/{user}/media", data={"media_type": "REELS", "upload_type": "resumable",
                                                       "caption": caption[:2200], "share_to_feed": str(share_to_feed).lower(),
                                                       "access_token": tok}, timeout=60)
-    container = _check(r, "upload start")["id"]
+    started = _check(r, "upload start")
+    container = started["id"]
+    # Meta returns the upload address with the container; the address carries the API version
+    # (https://rupload.facebook.com/ig-api-upload/<version>/<container>). Without the version Meta answers 400.
+    upload_url = started.get("uri") or f"https://rupload.facebook.com/ig-api-upload/{GRAPH.rsplit('/', 1)[-1]}/{container}"
     data = open(video, "rb").read()
-    r = requests.post(f"https://rupload.facebook.com/ig-api-upload/{container}", data=data, timeout=600,
+    r = requests.post(upload_url, data=data, timeout=600,
                       headers={"Authorization": f"OAuth {tok}", "offset": "0", "file_size": str(len(data))})
     _check(r, "file upload")
     return _finish(user, tok, container)
@@ -90,6 +94,12 @@ def _finish(user: str, tok: str, container: str) -> str:
         raise SystemExit("Instagram was still processing after 8 minutes; the next slot will try again.")
     r = requests.post(f"{GRAPH}/{user}/media_publish", data={"creation_id": container, "access_token": tok}, timeout=60)
     return _check(r, "publish")["id"]
+
+
+def permalink(media_id: str) -> str:
+    """The public address of a published post (read only)."""
+    r = requests.get(f"{GRAPH}/{media_id}", params={"fields": "permalink", "access_token": _token()}, timeout=30)
+    return _check(r, "permalink").get("permalink", "")
 
 
 def check() -> str:

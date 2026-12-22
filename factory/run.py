@@ -368,6 +368,8 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         if yt_done and ig_done:
             continue
         say(f"Posting video {vid}")
+        if yt_done:
+            say(f"  YouTube: already uploaded https://youtu.be/{state['youtube_id']}")
         seen = tracker.latest()
         if seen.get((vid, "approved_to_post"), ("",))[0] != "done":
             tracker.record(vid, "approved_to_post", "done", "seen by the scheduler", say=say)
@@ -382,7 +384,7 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
                 raise
             state.update(youtube_id=yid, youtube_uploaded=dt.datetime.now(IST).isoformat(timespec="minutes"))
             write_state(item["id"], state)
-            say("  YouTube: uploaded")
+            say(f"  YouTube: uploaded https://youtu.be/{yid}")
             tracker.record(vid, "youtube", "private", "uploaded as private; tap Public in YouTube Studio", say=say)
         if not ig_done:
             try:
@@ -392,7 +394,10 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
                 raise
             state.update(instagram_id=post, instagram_posted=dt.datetime.now(IST).isoformat(timespec="minutes"))
             write_state(item["id"], state)
-            say("  Instagram: posted as a Reel")
+            try:
+                say(f"  Instagram: posted as a Reel {ig.permalink(post)}")
+            except Exception:
+                say("  Instagram: posted as a Reel")
             tracker.record(vid, "instagram", "done", say=say)
         state["status"] = "posted"
         write_state(item["id"], state)
