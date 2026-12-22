@@ -58,6 +58,31 @@ def build_voice_track(vdir: Path, sb: dict, manifest: dict) -> tuple[Path, dict,
     return path, timeline, total
 
 
+def _looped(music: Path, total: float, out_dir: Path) -> Path:
+    """A track shorter than the video is joined to itself with a 2-second crossfade, so it carries on smoothly
+    instead of jumping back to its start."""
+    import math
+    import subprocess
+    probe = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(music)],
+                           capture_output=True, text=True).stdout.strip()
+    d = float(probe or 0)
+    if not d or d >= total + 1:
+        return music
+    n = math.ceil((total + 1 - d) / (d - 2)) + 1
+    ins, chain = [], "[0:a]"
+    for k in range(n):
+        ins += ["-i", str(music)]
+    parts = []
+    for k in range(1, n):
+        parts.append(f"{chain}[{k}:a]acrossfade=d=2:c1=tri:c2=tri[x{k}]")
+        chain = f"[x{k}]"
+    out = out_dir / "music_looped.wav"
+    subprocess.run([ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", *ins, "-filter_complex", ";".join(parts),
+                    "-map", chain, str(out)], check=True)
+    log(f"Music is {d:.0f} s for a {total:.0f} s video: joined to itself {n} times with 2 s crossfades")
+    return out
+
+
 def main() -> None:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("video")
@@ -108,6 +133,7 @@ def main() -> None:
            "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(voice)]
     filters = [f"[1:a]loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample=48000[voice]"]
     if music:
+        music = _looped(music, total, out_dir)
         cmd += ["-stream_loop", "-1", "-i", str(music)]
         fade_out = max(0.0, total - 3.0)
         filters.append(f"[2:a]atrim=0:{total:.3f},loudnorm=I={MUSIC_LUFS}:TP=-6:LRA=11,aresample=48000,"

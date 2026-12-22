@@ -705,7 +705,8 @@ def fan_out(scene, top: str, children: list, title: str | None = None, color: st
     scene.pad_to(duration)
 
 
-def breakup(scene, total_label: str, parts: list, title: str | None = None, duration: float | None = None, fmt=inr):
+def breakup(scene, total_label: str, parts: list, title: str | None = None, duration: float | None = None, fmt=inr,
+            highlight: list | None = None):
     """One total split into parts, as a ring with a legend: parts=[(label, value, colour)]."""
     h = txt(wrap(title, 22), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9) if title else None
     total = sum(p[1] for p in parts) or 1
@@ -732,17 +733,31 @@ def breakup(scene, total_label: str, parts: list, title: str | None = None, dura
     legend.arrange(DOWN, buff=0.4, aligned_edge=LEFT)
     for row in legend:
         row[2].set_x(GRID_RIGHT - 0.2 - row[2].width / 2)
-    legend.next_to(ring, DOWN, buff=0.7)
+    legend.next_to(ring, DOWN, buff=0.55)
     legend.set_x((GRID_LEFT + GRID_RIGHT) / 2 + (legend.get_x() - (legend.get_left()[0] + legend.get_right()[0]) / 2))
     whole = VGroup(ring, mid, legend)
     if h:
         whole.add(h)
-        h.next_to(ring, UP, buff=0.6).set_x(0)
+        h.next_to(ring, UP, buff=0.5).set_x(0)
+    note = None
+    if highlight:
+        note = txt(wrap(highlight[1], 32), size=NOTE_SIZE, color=parts[int(highlight[0])][2], weight=BOLD, line_spacing=0.9)
+        note.next_to(legend, DOWN, buff=0.45).align_to(legend, LEFT)
+        whole.add(note)
     centre_y(whole)
     if h:
         scene.play(FadeIn(h, shift=UP * 0.2), run_time=0.4)
-    scene.play(LaggedStart(*[FadeIn(s, scale=0.9) for s in ring], lag_ratio=0.25), FadeIn(mid), run_time=1.2)
-    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.2) for r in legend], lag_ratio=0.25), run_time=0.8)
+    # parts appear one at a time, each with its legend row, as the voice names them
+    scene.play(FadeIn(mid), run_time=0.4)
+    for k in range(len(parts)):
+        scene.play(FadeIn(ring[k], scale=0.9), FadeIn(legend[k], shift=RIGHT * 0.2), run_time=0.7)
+        scene.wait(0.5)
+    if highlight:
+        # one part lights up (the others dim) with a short label under the legend, e.g. what is worked out on it
+        k = int(highlight[0])
+        others = [ring[i] for i in range(len(parts)) if i != k] + [legend[i] for i in range(len(parts)) if i != k]
+        scene.play(*[o.animate.set_opacity(0.3) for o in others], ring[k].animate.scale(1.06, about_point=ring[k].get_arc_center()),
+                   FadeIn(note, shift=UP * 0.1), run_time=0.6)
     scene.pad_to(duration)
 
 
