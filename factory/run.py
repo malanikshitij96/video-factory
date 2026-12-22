@@ -292,6 +292,7 @@ def main() -> None:
     sub.add_parser("publish-youtube").add_argument("video")
     sub.add_parser("post-instagram")
     sub.add_parser("refresh-instagram-token")
+    sub.add_parser("check-instagram")
     a = ap.parse_args()
     try:
         if a.cmd == "build":
@@ -300,6 +301,9 @@ def main() -> None:
             publish_youtube(a.video)
         elif a.cmd == "post-instagram":
             post_instagram()
+        elif a.cmd == "check-instagram":
+            from factory import instagram_api as ig
+            say(f"Instagram: {ig.check()}")
         elif a.cmd == "refresh-instagram-token":
             from factory import instagram_api as ig
             new = ig.refresh_token()

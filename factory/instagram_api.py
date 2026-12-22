@@ -45,6 +45,14 @@ def post_reel(video_url: str, caption: str, share_to_feed: bool = True) -> str:
     return _check(r, "publish")["id"]
 
 
+def check() -> str:
+    """Read-only check that the token works and belongs to IG_USER_ID. Posts nothing."""
+    me = _check(requests.get(f"{GRAPH}/me", params={"fields": "user_id,account_type",
+                                                     "access_token": os.environ["IG_ACCESS_TOKEN"]}, timeout=30), "sign-in check")
+    same = str(me.get("user_id")) == os.environ.get("IG_USER_ID", "").strip()
+    return f"token works; account type {me.get('account_type', 'unknown')}; IG_USER_ID {'matches' if same else 'does NOT match'}"
+
+
 def refresh_token() -> str:
     """Instagram sign-in tokens last 60 days; this returns a fresh one (the caller saves it)."""
     r = requests.get(f"{GRAPH}/refresh_access_token",
