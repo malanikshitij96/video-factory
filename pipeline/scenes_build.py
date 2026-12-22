@@ -3,7 +3,7 @@ pipeline/scenes_build.py - write videos/<id>/scenes.py from the storyboard, so n
 
 Each storyboard scene names a template from brand/brand.py and gives its content as data:
   title_card  {title, subtitle?, t2c?, accent?}
-  bullets     {heading?, items, t2c?}
+  bullets     {heading?, items, t2c?, note?}
   big_number  {value, label?, caption?}
   old_vs_new  {old, new, old_label?, new_label?}
   formula     {steps, t2c?, highlight_last?}
@@ -31,11 +31,11 @@ from pipeline.common import load_storyboard, log, rel, scene_class_name, video_d
 COLOURS = {"TEAL", "AMBER", "CORAL", "INDIGO", "GREEN", "TEXT", "MUTED"}
 TEMPLATES = {
     "title_card": ("title_card", ["title", "subtitle", "accent", "t2c"]),
-    "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c"]),
+    "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c", "note"]),
     "big_number": ("big_number", ["value", "label", "caption", "start", "color"]),
     "old_vs_new": ("old_vs_new", ["old", "new", "old_label", "new_label", "hold"]),
-    "formula": ("formula_build", ["steps", "highlight_last", "t2c"]),
-    "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color"]),
+    "formula": ("formula_build", ["steps", "highlight_last", "t2c", "note"]),
+    "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color", "note"]),
     "bar_chart": ("bar_chart", ["labels", "values", "title", "colors", "max_height"]),
     "outro": ("outro", []),
 }

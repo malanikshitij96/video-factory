@@ -159,6 +159,7 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
         finally:
             shutil.rmtree(vdir_voice, ignore_errors=True)  # the voice sample never outlives this step
         step("animation", [py, "pipeline/render.py", str(vdir), *q], "3_render")
+        step("contact sheet", [py, "pipeline/contact_sheet.py", str(vdir), *q], "3b_sheet")
         step("captions and joining", [py, "pipeline/assemble.py", str(vdir), *q], "4_assemble")
         if two_versions:
             step("Instagram version (no music)", [py, "pipeline/assemble.py", str(vdir), *q, "--no-music",
@@ -176,6 +177,9 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     if two_versions and insta.exists():
         g.drive_upload(insta, folder, f"{vid}-instagram.mp4", "video/mp4")
         say(f"  Instagram version (no music) saved as {vid}-instagram.mp4")
+    sheet = vdir / "final" / "contact_sheet.png"
+    if sheet.exists():
+        g.drive_upload(sheet, folder, "contact_sheet.png", "image/png")
     for name in ("subtitles.srt", "storyboard.json"):
         if (vdir / name).exists():
             g.drive_upload(vdir / name, folder, name, "text/plain")

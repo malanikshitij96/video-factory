@@ -10,6 +10,7 @@ as long as its voiceover. Nothing here needs LaTeX: all text is Pango Text.
 """
 from __future__ import annotations
 
+import os
 import sys
 import textwrap
 from pathlib import Path
@@ -36,8 +37,16 @@ register_fonts()
 
 # ----------------------------------------------------------------------------- helpers
 def wrap(s: str, width: int = 22) -> str:
-    """Break a sentence into lines so it fits the 8-unit content width."""
-    return textwrap.fill(s, width=width)
+    """Break a sentence into lines so it fits the 8-unit content width, never leaving a single word alone on the
+    last line: if it would, the width is narrowed a little until the last line has at least two words."""
+    out = textwrap.fill(s, width=width)
+    w = width
+    while "\n" in out and len(out.split("\n")[-1].split()) < 2 and w > max(8, width * 0.6):
+        w -= 1
+        out = textwrap.fill(s, width=w)
+    if len(out.split("\n")[-1].split()) < 2 and "\n" in out:
+        out = textwrap.fill(s, width=width)   # no better break exists; keep the original
+    return out
 
 
 def txt(s: str, size: float = BODY_SIZE, color: str = TEXT, weight: str = BOLD, **kw) -> Text:
@@ -45,7 +54,9 @@ def txt(s: str, size: float = BODY_SIZE, color: str = TEXT, weight: str = BOLD, 
     (each new weight costs about 5 s the first time it is drawn in a process, so SEMIBOLD maps to BOLD)."""
     if weight == SEMIBOLD:
         weight = BOLD
-    return Text(s, font=FONT, font_size=size, color=color, weight=weight, **kw)
+    t = Text(s, font=FONT, font_size=size, color=color, weight=weight, **kw)
+    t.declared_size = size   # the layout check fails a screen where this text was later shrunk
+    return t
 
 
 def panel(width: float, height: float, fill: str = SURFACE, stroke: str = BORDER) -> RoundedRectangle:
@@ -57,9 +68,8 @@ def panel(width: float, height: float, fill: str = SURFACE, stroke: str = BORDER
 
 
 def fit(m, width: float = CONTENT_W):
-    """Shrink a mobject if it is wider than the content area. Returns it for chaining."""
-    if m.width > width:
-        m.scale_to_fit_width(width)
+    """Text never shrinks to fit (22 Dec 2026): this now leaves the mobject as it is, and the layout check
+    fails the screen if it is too wide. Templates wrap their text to the width instead."""
     return m
 
 
@@ -69,6 +79,30 @@ def now(scene: Scene) -> float:
     if t is None:
         t = getattr(scene.renderer, "time", 0.0)
     return float(t)
+
+
+def drop_mark(scene) -> None:
+    """For screens that already show the PayWise India name (cover, ending): the label appears once."""
+    if getattr(scene, "mark", None) is not None:
+        scene.remove(scene.mark)
+        scene.mark = None
+
+
+def body_left(group):
+    """Put a left-aligned block on the one body-text left edge of the grid."""
+    group.shift(RIGHT * (BODY_LEFT - group.get_left()[0]))
+    return group
+
+
+def centre_y(group):
+    """Centre a block vertically in the content area, kept between its top and bottom edges."""
+    group.set_y(CONTENT_MID_Y)
+    top = CONTENT_TOP_Y - LABEL_GAP   # clear of the PayWise India label
+    if group.get_top()[1] > top:
+        group.shift(DOWN * (group.get_top()[1] - top))
+    elif group.get_bottom()[1] < CONTENT_BOTTOM_Y:
+        group.shift(UP * (CONTENT_BOTTOM_Y - group.get_bottom()[1]))
+    return group
 
 
 def corner_mark() -> Text:
@@ -85,8 +119,19 @@ class BrandScene(Scene):
     show_corner_mark = True
 
     def setup(self):
+        self.mark = None
         if self.show_corner_mark:
-            self.add(corner_mark())
+            self.mark = corner_mark()
+            self.add(self.mark)
+
+    def tear_down(self):
+        """After the scene's last frame: check the layout and stop the build if anything is wrong."""
+        from brand.layout_check import LayoutError, check
+        problems = check(self)
+        if problems and os.environ.get("LAYOUT_CHECK") == "report":
+            print(f"[layout] {type(self).__name__}: {', '.join(problems)}", flush=True)
+        elif problems:
+            raise LayoutError(f"{type(self).__name__}: {', '.join(problems)}")
 
     def pad_to(self, seconds: float | None) -> None:
         """Wait until the scene is exactly `seconds` + SCENE_GAP_SEC long (voiceover plus a breath)."""
@@ -103,36 +148,43 @@ class BrandScene(Scene):
 def title_card(scene, title: str, subtitle: str | None = None, duration: float | None = None,
                accent: str = TEAL, t2c: dict | None = None):
     """One big statement, an accent underline, optional smaller line under it."""
-    t = txt(wrap(title, 18), size=TITLE_SIZE, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.9)
-    fit(t).move_to([0, 1.2, 0])
+    t = txt(wrap(title, 15), size=HEAD_SIZE, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.9)
     line = Line(LEFT * 1.2, RIGHT * 1.2, color=accent, stroke_width=8).next_to(t, DOWN, buff=0.5)
+    parts = [t, line]
+    if subtitle:
+        s = txt(wrap(subtitle, 22), size=BODY_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9).next_to(line, DOWN, buff=0.5)
+        parts.append(s)
+    centre_y(VGroup(*parts)).set_x(0)
     scene.play(Write(t), run_time=min(1.4, 0.12 * len(title.split()) + 0.6))
     scene.play(Create(line), run_time=0.4)
     if subtitle:
-        s = fit(txt(wrap(subtitle, 24), size=BODY_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)).next_to(line, DOWN, buff=0.5)
         scene.play(FadeIn(s, shift=UP * 0.2), run_time=0.5)
     scene.pad_to(duration)
 
 
 def bullet_list(scene, heading: str | None, items: list[str], duration: float | None = None,
-                marker_color: str = TEAL, t2c: dict | None = None):
+                marker_color: str = TEAL, t2c: dict | None = None, note: str | None = None):
     """Up to four short points that appear one after another."""
     rows = VGroup()
     for item in items:
         dot = Dot(radius=0.12, color=marker_color)
-        label = txt(wrap(item, 24), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9)
+        label = txt(wrap(item, 20), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9)
         row = VGroup(dot, label).arrange(RIGHT, buff=0.35, aligned_edge=UP)
         dot.shift(DOWN * 0.12)
         rows.add(row)
     rows.arrange(DOWN, buff=0.55, aligned_edge=LEFT)
-    group = rows
-    if heading:
-        h = txt(wrap(heading, 20), size=TITLE_SIZE, weight=ULTRABOLD)
-        group = VGroup(h, rows).arrange(DOWN, buff=0.8, aligned_edge=LEFT)
-    fit(group).move_to([0, 1.0, 0])
-    if heading:
+    h = txt(wrap(heading, 15), size=HEAD_SIZE, weight=ULTRABOLD, line_spacing=0.9) if heading else None
+    group = VGroup(h, rows).arrange(DOWN, buff=0.8, aligned_edge=LEFT) if h else VGroup(rows)
+    n = txt(wrap(note, 32), size=NOTE_SIZE, color=MUTED, line_spacing=0.9) if note else None
+    if n:
+        group.add(n)
+        n.next_to(rows, DOWN, buff=0.6, aligned_edge=LEFT)
+    body_left(centre_y(group))
+    if h:
         scene.play(FadeIn(h, shift=UP * 0.2), run_time=0.5)
     scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in rows], lag_ratio=0.35), run_time=0.6 + 0.4 * len(items))
+    if n:
+        scene.play(FadeIn(n), run_time=0.4)
     scene.pad_to(duration)
 
 
@@ -144,6 +196,7 @@ def _glyph(ch: str, size: float, color: str) -> Text:
     key = (ch, size, color)
     if key not in _GLYPHS:
         _GLYPHS[key] = txt(ch, size=size, color=color, weight=ULTRABOLD)
+        _GLYPHS[key].declared_size = None   # counter digits are sized as a whole number, not one by one
     return _GLYPHS[key]
 
 
@@ -170,7 +223,7 @@ def big_number(scene, value: float, label: str | None = None, caption: str | Non
                run_time: float = 1.5, fmt=inr):
     """A counter that runs from `start` to `value`, with a label above and a caption below."""
     tracker = ValueTracker(start)
-    centre = np.array([0, 1.0, 0])
+    centre = np.array([0, CONTENT_MID_Y + 0.6, 0])
     final = counter_text(fmt(value), color=color)
     scale = min(1.0, CONTENT_W / final.width)
     final.scale(scale).move_to(centre)
@@ -178,13 +231,13 @@ def big_number(scene, value: float, label: str | None = None, caption: str | Non
         lambda: counter_text(fmt(int(round(tracker.get_value()))), color=color).scale(scale).move_to(centre)
     )
     if label:
-        lab = fit(txt(wrap(label, 22), size=BODY_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9))
+        lab = txt(wrap(label, 22), size=BODY_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
         lab.next_to(final, UP, buff=0.6)
         scene.play(FadeIn(lab, shift=UP * 0.2), run_time=0.4)
     scene.add(number)
     scene.play(tracker.animate.set_value(value), run_time=run_time, rate_func=rate_functions.ease_out_cubic)
     if caption:
-        cap = fit(txt(wrap(caption, 22), size=BODY_SIZE, weight=BOLD, line_spacing=0.9))
+        cap = txt(wrap(caption, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
         cap.next_to(final, DOWN, buff=0.6)
         scene.play(FadeIn(cap, shift=UP * 0.2), run_time=0.4)
     scene.pad_to(duration)
@@ -208,41 +261,63 @@ def old_vs_new(scene, old: str, new: str, old_label: str = "Before", new_label: 
 
 
 def formula_build(scene, steps: list[str], duration: float | None = None, highlight_last: bool = True,
-                  t2c: dict | None = None):
-    """Lines of a calculation appear one under another; the last one gets circled."""
+                  t2c: dict | None = None, note: str | None = None):
+    """Lines of a calculation appear one under another; the last one gets circled. A note (e.g. where a figure
+    comes from) sits under the sum in the smaller note size."""
     lines = VGroup(*[txt(s, size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}) for s in steps])
-    fit(lines.arrange(DOWN, buff=0.6, aligned_edge=LEFT)).move_to([0, 1.0, 0])
+    lines.arrange(DOWN, buff=0.6, aligned_edge=LEFT)
+    group = VGroup(lines)
+    n = None
+    if note:
+        n = txt(wrap(note, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
+        group.add(n)
+        group.arrange(DOWN, buff=0.7, aligned_edge=LEFT)
+    body_left(centre_y(group))
     scene.play(LaggedStart(*[FadeIn(l, shift=UP * 0.2) for l in lines], lag_ratio=0.6), run_time=0.5 + 0.6 * len(steps))
     if highlight_last:
         scene.play(Circumscribe(lines[-1], color=AMBER, stroke_width=6, buff=0.2), run_time=1.0)
+    if n:
+        scene.play(FadeIn(n, shift=UP * 0.15), run_time=0.4)
     scene.pad_to(duration)
     return lines
 
 
 def two_column(scene, left_title: str, left_lines: list[str], right_title: str, right_lines: list[str],
-               duration: float | None = None, left_color: str = CORAL, right_color: str = TEAL):
-    """Two cards side by side, e.g. permanent vs fixed-term."""
-    def card(title, lines, color):
-        head = txt(title, size=BODY_SIZE, color=color, weight=ULTRABOLD)
-        body = VGroup(*[txt(wrap(l, 14), size=SMALL_SIZE, weight=SEMIBOLD, line_spacing=0.9) for l in lines])
-        body.arrange(DOWN, buff=0.35, aligned_edge=LEFT)
-        inner = VGroup(head, body).arrange(DOWN, buff=0.5, aligned_edge=LEFT)
-        box = panel(CONTENT_W / 2 - 0.15, inner.height + 1.0, stroke=color)
-        if inner.width > box.width - 0.5:
-            inner.scale_to_fit_width(box.width - 0.5)
-        inner.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * 0.5, aligned_edge=UL)
-        return VGroup(box, inner)
+               duration: float | None = None, left_color: str = CORAL, right_color: str = TEAL, note: str | None = None):
+    """Two cards side by side, e.g. permanent vs fixed-term. Both cards use the same heading size, the same body
+    size and the same top line; long lines wrap inside the card, never shrink. A note sits under both cards."""
+    card_w = CONTENT_W / 2 - 0.15
 
-    l = card(left_title, left_lines, left_color)
-    r = card(right_title, right_lines, right_color)
-    h = max(l[0].height, r[0].height)
-    for c in (l, r):
-        c[0].stretch_to_fit_height(h)
-    row = VGroup(l, r).arrange(RIGHT, buff=0.3).move_to([0, 1.0, 0])
-    scene.play(FadeIn(l, shift=RIGHT * 0.3), run_time=0.5)
-    scene.play(FadeIn(r, shift=LEFT * 0.3), run_time=0.5)
+    def card(title, lines, color):
+        head = txt(wrap(title, 9), size=BODY_SIZE, color=color, weight=ULTRABOLD, line_spacing=0.9)
+        body = VGroup(*[txt(wrap(l, 13), size=NOTE_SIZE, weight=SEMIBOLD, line_spacing=0.9) for l in lines])
+        body.arrange(DOWN, buff=0.35, aligned_edge=LEFT)
+        return head, body
+
+    lh, lb = card(left_title, left_lines, left_color)
+    rh, rb = card(right_title, right_lines, right_color)
+    head_h = max(lh.height, rh.height)
+    box_h = 0.5 + head_h + 0.5 + max(lb.height, rb.height) + 0.6
+    cols = VGroup()
+    for head, body, color in ((lh, lb, left_color), (rh, rb, right_color)):
+        box = panel(card_w, box_h, stroke=color)
+        head.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * 0.5, aligned_edge=UL)
+        body.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * (1.0 + head_h), aligned_edge=UL)
+        cols.add(VGroup(box, head, body))
+    cols.arrange(RIGHT, buff=0.3, aligned_edge=UP).set_x(0)
+    group = VGroup(cols)
+    n = None
+    if note:
+        n = txt(wrap(note, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
+        n.next_to(cols, DOWN, buff=0.5).align_to(cols, LEFT)
+        group.add(n)
+    centre_y(group)
+    scene.play(FadeIn(cols[0], shift=RIGHT * 0.3), run_time=0.5)
+    scene.play(FadeIn(cols[1], shift=LEFT * 0.3), run_time=0.5)
+    if n:
+        scene.play(FadeIn(n), run_time=0.3)
     scene.pad_to(duration)
-    return row
+    return cols
 
 
 def bar_chart(scene, labels: list[str], values: list[float], duration: float | None = None,
@@ -302,7 +377,7 @@ def _heading(scene, title: str | None):
     if not title:
         return None
     h = fit(txt(wrap(title, 24), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9))
-    h.move_to(ORIGIN).align_to([0, CONTENT_TOP_Y - 0.2, 0], UP)
+    h.move_to(ORIGIN).align_to([0, CONTENT_TOP_Y - LABEL_GAP, 0], UP)
     scene.play(FadeIn(h, shift=UP * 0.2), run_time=0.4)
     return h
 
@@ -310,14 +385,11 @@ def _heading(scene, title: str | None):
 def _place(group, heading=None, gap: float = 0.6):
     """Put content under the heading (or the top of the content area) and above the subtitles,
     shrinking it if it is too tall, and centring it in the space left when it is short."""
-    top = (heading.get_bottom()[1] - gap) if heading is not None else CONTENT_TOP_Y - 0.3
+    top = (heading.get_bottom()[1] - gap) if heading is not None else CONTENT_TOP_Y - LABEL_GAP
     bottom = CONTENT_BOTTOM_Y + 0.3
     room = top - bottom
-    if group.height > room:
-        group.scale(room / group.height)
-    if group.width > CONTENT_W:
-        group.scale(CONTENT_W / group.width)
-    spare = room - group.height
+    # Nothing is shrunk to fit any more (22 Dec 2026): a block too big for the space fails the layout check.
+    spare = max(0.0, room - group.height)
     group.shift(UP * (top - min(1.2, spare / 2) - group.get_top()[1]))
     group.set_x(0)
     return group
@@ -453,12 +525,12 @@ def breakup(scene, total_label: str, parts: list, title: str | None = None, dura
     ring, angle = VGroup(), PI / 2
     for lab, val, col in parts:
         a = TAU * val / total
-        ring.add(AnnularSector(inner_radius=1.15, outer_radius=1.85, angle=-a, start_angle=angle,
+        ring.add(AnnularSector(inner_radius=1.5, outer_radius=2.05, angle=-a, start_angle=angle,
                                fill_color=col, fill_opacity=1, stroke_color=BG, stroke_width=4).move_arc_center_to(centre))
         angle -= a
     mid = VGroup(txt(fmt(total), size=BODY_SIZE, color=TEXT, weight=ULTRABOLD),
-                 txt(total_label, size=SMALL_SIZE - 6, color=MUTED, weight=MEDIUM)).arrange(DOWN, buff=0.12).move_to(centre)
-    fit(mid, 2.1)
+                 txt(total_label, size=NOTE_SIZE, color=MUTED, weight=MEDIUM)).arrange(DOWN, buff=0.12).move_to(centre)
+    # the total and its label sit inside the ring's hole (3.2 units across)
     legend = VGroup()
     for lab, val, col in parts:
         sw = RoundedRectangle(corner_radius=0.06, width=0.36, height=0.36, fill_color=col, fill_opacity=1, stroke_width=0)
@@ -485,12 +557,8 @@ def _grid(cells: list[list[str]], col_w: list[float], row_h: float = 0.8, head_c
             box = Rectangle(width=w, height=row_h, fill_color=SURFACE if r else SURFACE_2, fill_opacity=1,
                             stroke_color=BORDER, stroke_width=2).move_to([x + w / 2, -y - row_h / 2, 0])
             col = head_color if r == 0 else (TEXT if c == 0 else TEXT)
-            t = txt(wrap(cell, max(6, int(w * 4.2))), size=size - (2 if r == 0 else 0), color=col,
-                    weight=BOLD if r == 0 or c == 0 else MEDIUM, line_spacing=0.85)
-            if t.width > w - 0.25:
-                t.scale_to_fit_width(w - 0.25)
-            if t.height > row_h - 0.15:
-                t.scale_to_fit_height(row_h - 0.15)
+            # one line per cell, never wrapped or shrunk; a cell too narrow fails the layout check
+            t = txt(cell, size=size, color=col, weight=BOLD if r == 0 or c == 0 else MEDIUM)
             t.move_to(box)
             cell_g = VGroup(box, t)
             g.add(cell_g)
@@ -842,13 +910,20 @@ def key_line(scene, quote: str, source: str, duration: float | None = None, colo
 def question_card(scene, question: str, answer: str | None = None, duration: float | None = None):
     """A question to the viewer in a card, then the answer under it."""
     qm = txt("?", size=NUMBER_SIZE * 1.4, color=AMBER, weight=ULTRABOLD)
-    q = txt(wrap(question, 18), size=TITLE_SIZE - 4, weight=ULTRABOLD, line_spacing=0.9)
+    w = wrap(question, 15)
+    lines = w.split("\n")
+    if len(lines) <= 2 and (len(lines) == 1 or " " in lines[-1]):
+        q = txt(w, size=HEAD_SIZE, weight=ULTRABOLD, line_spacing=0.9)
+    else:   # too long for the large size: the next size on the scale, never an in-between size
+        q = txt(wrap(question, 20), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9)
     card = panel(CONTENT_W, q.height + 1.0, stroke=AMBER)
-    qg = VGroup(card, fit(q, CONTENT_W - 0.6).move_to(card))
-    g = VGroup(qm, qg).arrange(DOWN, buff=0.3).move_to([0, 1.6, 0])
+    qg = VGroup(card, q.move_to(card))
+    a = txt(wrap(answer, 22), size=BODY_SIZE, color=TEAL, weight=BOLD, line_spacing=0.9) if answer else None
+    g = VGroup(qm, qg, *([a] if a else [])).arrange(DOWN, buff=0.4)
+    g.set_x(0)
+    centre_y(g)
     scene.play(FadeIn(qm, scale=0.7), FadeIn(qg, shift=UP * 0.2), run_time=0.6)
-    if answer:
-        a = fit(txt(wrap(answer, 24), size=BODY_SIZE, color=TEAL, weight=BOLD, line_spacing=0.9)).next_to(qg, DOWN, buff=0.6)
+    if a:
         scene.play(FadeIn(a, shift=UP * 0.2), run_time=0.5)
     scene.pad_to(duration)
 
@@ -932,10 +1007,11 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
 def cover_card(scene, title: str, duration: float | None = 0.3, t2c: dict | None = None, accent: str = AMBER):
     """The opening cover frame (a fraction of a second): the video's title, large, shown at once with no
     animation, so the first frame works as the thumbnail on YouTube and Instagram. No breath is added."""
-    t = fit(txt(wrap(title.upper(), 14), size=TITLE_SIZE + 22, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.85))
-    t.move_to([0, 0.9, 0])
+    drop_mark(scene)
+    t = txt(wrap(title.upper(), 12), size=HEAD_SIZE + 14, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.85)
     line = Line(LEFT * 1.6, RIGHT * 1.6, color=accent, stroke_width=12).next_to(t, DOWN, buff=0.55)
     name = txt(BRAND_NAME, size=BODY_SIZE, color=TEAL, weight=ULTRABOLD).next_to(line, DOWN, buff=0.55)
+    centre_y(VGroup(t, line, name)).set_x(0)
     scene.add(t, line, name)
     scene.wait(duration if duration else 0.3)
 
@@ -944,13 +1020,18 @@ def app_cta(scene, image: str, title: str = "Learn it free on PayWise India", ur
             note: str = "Free. No sign-up.", duration: float | None = None):
     """Closing call to action with a screenshot of the PayWise app in a phone-shaped frame, the site address
     under it. The same screenshot is used at the end of every video."""
+    drop_mark(scene)
     h = _heading(scene, title)
-    shot = ImageMobject(image)
-    shot.height = 6.4
+    from PIL import Image as _Im
+    src = _Im.open(image).convert("RGB")
+    w = src.width
+    crop = src.crop((0, 0, w, min(src.height, int(w * 1.05))))   # the top of the app, big enough to read
+    shot = ImageMobject(np.array(crop))
+    shot.width = 5.6
     frame = RoundedRectangle(corner_radius=0.35, width=shot.width + 0.3, height=shot.height + 0.3,
                              fill_color=SURFACE, fill_opacity=1, stroke_color=TEAL, stroke_width=5).move_to(shot)
-    u = txt(url, size=BODY_SIZE + 4, color=TEAL, weight=ULTRABOLD)
-    n = txt(note, size=SMALL_SIZE + 2, color=AMBER, weight=BOLD)
+    u = txt(url, size=BODY_SIZE, color=TEAL, weight=ULTRABOLD)
+    n = txt(note, size=NOTE_SIZE, color=AMBER, weight=BOLD)
     words = VGroup(u, n).arrange(DOWN, buff=0.3)
     box = VGroup(frame, words).arrange(DOWN, buff=0.5)
     _place(box, h, gap=0.45)

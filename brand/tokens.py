@@ -45,6 +45,17 @@ BODY_SIZE = 44
 SMALL_SIZE = 30
 NUMBER_SIZE = 110
 
+# --- Layout grid and type scale (22 Dec 2026: every screen uses these; brand/layout_check.py enforces them) ---
+HEAD_SIZE = TITLE_SIZE       # headlines
+NOTE_SIZE = SMALL_SIZE       # notes and labels; also the smallest text allowed
+MIN_TEXT_SIZE = NOTE_SIZE
+GRID_LEFT = -FRAME_W / 2 + SIDE_MARGIN      # -4.0: nothing may start left of this
+GRID_RIGHT = FRAME_W / 2 - SIDE_MARGIN      # 4.0: nothing may end right of this
+BODY_LEFT = GRID_LEFT + 0.2                 # the one left edge for left-aligned body text
+LABEL_GAP = 0.5   # space kept free under the PayWise India label
+CONTENT_MID_Y = (CONTENT_TOP_Y + CONTENT_BOTTOM_Y) / 2   # 0.4: content blocks are centred on this
+MIN_IMAGE_SCALE = 0.5        # a screenshot is shown at no less than half its own pixel size, so it reads on a phone
+
 # --- Burned-in subtitles (pixels; used by pipeline/subtitles.py to write the .ass file) ---
 SUB_FONT_PX = 72
 SUB_MARGIN_V_PX = 480        # from the bottom edge up to the subtitle block (keeps it out of the unsafe zone)
