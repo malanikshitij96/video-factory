@@ -51,14 +51,33 @@ def user_id() -> str:
     return ids[0]
 
 
+def post_reel_file(video: "os.PathLike", caption: str, share_to_feed: bool = True) -> str:
+    """Post a Reel by sending the file itself to Meta (resumable upload), so no public link is needed."""
+    user, tok = user_id(), _token()
+    r = requests.post(f"{GRAPH}/{user}/media", data={"media_type": "REELS", "upload_type": "resumable",
+                                                      "caption": caption[:2200], "share_to_feed": str(share_to_feed).lower(),
+                                                      "access_token": tok}, timeout=60)
+    container = _check(r, "upload start")["id"]
+    data = open(video, "rb").read()
+    r = requests.post(f"https://rupload.facebook.com/ig-api-upload/{container}", data=data, timeout=600,
+                      headers={"Authorization": f"OAuth {tok}", "offset": "0", "file_size": str(len(data))})
+    _check(r, "file upload")
+    return _finish(user, tok, container)
+
+
 def post_reel(video_url: str, caption: str, share_to_feed: bool = True) -> str:
+    """Post a Reel that Meta fetches from a public address."""
     user, tok = user_id(), _token()
     r = requests.post(f"{GRAPH}/{user}/media", data={"media_type": "REELS", "video_url": video_url,
                                                       "caption": caption[:2200], "share_to_feed": str(share_to_feed).lower(),
                                                       "access_token": tok}, timeout=60)
     container = _check(r, "upload")["id"]
-    # Meta's guide: check once a minute, for no more than 5 minutes.
-    for _ in range(6):
+    return _finish(user, tok, container)
+
+
+def _finish(user: str, tok: str, container: str) -> str:
+    # Check once a minute until Meta has processed the video.
+    for _ in range(8):
         time.sleep(60)
         s = _check(requests.get(f"{GRAPH}/{container}", params={"fields": "status_code", "access_token": tok},
                                 timeout=30), "status")
@@ -66,9 +85,9 @@ def post_reel(video_url: str, caption: str, share_to_feed: bool = True) -> str:
         if code == "FINISHED":
             break
         if code in ("ERROR", "EXPIRED"):
-            raise SystemExit(f"Instagram couldn't process the video ({code}). Check the Drive link reached Meta.")
+            raise SystemExit(f"Instagram couldn't process the video ({code}). The video may be in a format Instagram rejects.")
     else:
-        raise SystemExit("Instagram was still processing after 6 minutes; the run will try again tomorrow.")
+        raise SystemExit("Instagram was still processing after 8 minutes; the next slot will try again.")
     r = requests.post(f"{GRAPH}/{user}/media_publish", data={"creation_id": container, "access_token": tok}, timeout=60)
     return _check(r, "publish")["id"]
 

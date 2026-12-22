@@ -1,0 +1,38 @@
+# Posting slots: at each one, the oldest built video not yet posted goes to YouTube and Instagram.
+# If nothing is ready, the slot posts nothing. Times are India time (GitHub's clock is UTC, India minus 5:30);
+# GitHub can start a scheduled run a few minutes late. To change the slots, change these lines.
+name: Post next video
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "30 12 * * *"   # 6:00 PM India time
+    - cron: "30 15 * * *"   # 9:00 PM India time
+    - cron: "30 17 * * *"   # 11:00 PM India time
+permissions:
+  contents: read
+concurrency:
+  group: posting
+jobs:
+  post:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    env:
+      CONTENT_DIR: ${{ github.workspace }}/private/content
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: private
+          ref: ${{ vars.CONTENT_BRANCH || 'factory-content' }}
+          sparse-checkout: content/videos
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python -m factory.run post-next

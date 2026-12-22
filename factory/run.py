@@ -314,6 +314,51 @@ def post_instagram() -> None:
     say("Instagram: no approved video waiting")
 
 
+# ----------------------------------------------------------------------------- scheduled posting
+def post_next() -> None:
+    """One posting slot: the oldest built video not yet posted goes to YouTube and Instagram, then to Posted.
+    A video counts as ready once it is built (its script was approved before the build). If none is ready,
+    the slot posts nothing. A video whose publish.json says "auto_post": false is left for the owner."""
+    from factory import instagram_api as ig
+    f = factory_folders()
+    for item in g.drive_list(f["ready"]):
+        if item["mimeType"] != g.FOLDER:
+            continue
+        vid = item["name"]
+        state = read_state(item["id"])
+        if state.get("status") not in ("ready", "approved"):
+            continue
+        meta_path = content_dir() / "videos" / vid / "publish.json"
+        if not meta_path.exists():
+            continue
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("auto_post") is False:
+            continue
+        yt_done = bool(state.get("youtube_id"))
+        ig_done = bool(state.get("instagram_id")) or bool(meta.get("instagram_posted_by_hand"))
+        if yt_done and ig_done:
+            continue
+        say(f"Posting video {vid}")
+        LOGS.mkdir(parents=True, exist_ok=True)
+        mp4 = g.drive_download(g.drive_find(f"{vid}.mp4", item["id"])["id"], LOGS / f"{vid}.mp4")
+        if not yt_done:
+            yid = g.youtube_upload(mp4, meta["youtube_title"], meta["youtube_description"], meta.get("tags", []), None)
+            state.update(youtube_id=yid, youtube_uploaded=dt.datetime.now(IST).isoformat(timespec="minutes"))
+            write_state(item["id"], state)
+            say("  YouTube: uploaded")
+        if not ig_done:
+            post = ig.post_reel_file(mp4, meta["instagram_caption"])
+            state.update(instagram_id=post, instagram_posted=dt.datetime.now(IST).isoformat(timespec="minutes"))
+            write_state(item["id"], state)
+            say("  Instagram: posted as a Reel")
+        state["status"] = "posted"
+        write_state(item["id"], state)
+        g.drive_move(item["id"], f["ready"], f["posted"])
+        say("  moved to Posted")
+        return
+    say("Nothing ready to post in this slot")
+
+
 def main() -> None:
     import argparse
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
@@ -326,6 +371,7 @@ def main() -> None:
     sub.add_parser("post-instagram")
     sub.add_parser("refresh-instagram-token")
     sub.add_parser("check-instagram")
+    sub.add_parser("post-next")
     a = ap.parse_args()
     try:
         if a.cmd == "build":
@@ -334,6 +380,8 @@ def main() -> None:
             publish_youtube(a.video)
         elif a.cmd == "post-instagram":
             post_instagram()
+        elif a.cmd == "post-next":
+            post_next()
         elif a.cmd == "check-instagram":
             from factory import instagram_api as ig
             say(f"Instagram: {ig.check()}")
