@@ -24,6 +24,10 @@ jobs:
       VOICE: ${{ inputs.voice || github.event.client_payload.voice || 'primary' }}
       DRAFT: ${{ inputs.draft && '--draft' || '' }}
       CONTENT_DIR: ${{ github.workspace }}/private/content
+      # The tracker: each finished step adds a line to status.txt on the private repository's tracker branch.
+      # If the line can't be written, the run carries on as before.
+      STATUS_REPO: ${{ vars.STATUS_REPO || vars.CONTENT_REPO }}
+      STATUS_TOKEN: ${{ secrets.STATUS_TOKEN || secrets.CONTENT_TOKEN }}
       VOICE_PYTHON: ${{ github.workspace }}/.venv-voice/bin/python
       HF_HUB_DISABLE_PROGRESS_BARS: "1"
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}

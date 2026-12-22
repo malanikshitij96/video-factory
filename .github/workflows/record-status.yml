@@ -1,0 +1,36 @@
+# Adds one line to the tracker's status file by hand, e.g. to fix a step or to check that the factory may write
+# to it. The log shows only the video number, the step and the result.
+name: Record status
+run-name: Tracker ${{ inputs.video }} ${{ inputs.step }} ${{ inputs.result }}
+on:
+  workflow_dispatch:
+    inputs:
+      video: {description: "Video number, e.g. 005", required: true}
+      step:
+        description: "Step"
+        type: choice
+        options: [drafted, approved, built, approved_to_post, picked_up, youtube, instagram, test]
+      result:
+        description: "Result"
+        type: choice
+        default: done
+        options: [done, failed, undone, private]
+permissions:
+  contents: read
+jobs:
+  record:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      STATUS_REPO: ${{ vars.STATUS_REPO || vars.CONTENT_REPO }}
+      STATUS_TOKEN: ${{ secrets.STATUS_TOKEN || secrets.CONTENT_TOKEN }}
+      VIDEO: ${{ inputs.video }}
+      STEP: ${{ inputs.step }}
+      RESULT: ${{ inputs.result }}
+    steps:
+      - run: '[[ "$VIDEO" =~ ^[0-9]{3}$ ]] || { echo "Use the video number only, e.g. 005"; exit 1; }'
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python -m factory.run record-status "$VIDEO" "$STEP" "$RESULT"

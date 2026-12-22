@@ -16,6 +16,10 @@ jobs:
     timeout-minutes: 30
     env:
       CONTENT_DIR: ${{ github.workspace }}/private/content
+      # The tracker: each finished step adds a line to status.txt on the private repository's tracker branch.
+      # If the line can't be written, the run carries on as before.
+      STATUS_REPO: ${{ vars.STATUS_REPO || vars.CONTENT_REPO }}
+      STATUS_TOKEN: ${{ secrets.STATUS_TOKEN || secrets.CONTENT_TOKEN }}
       GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
       GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}

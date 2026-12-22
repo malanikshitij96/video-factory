@@ -26,6 +26,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from factory import google_api as g  # noqa: E402
+from factory import status as tracker  # noqa: E402
 
 LOGS = ROOT / "logs" / "factory"
 IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
@@ -182,6 +183,8 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     g.drive_upload(LOGS / "checks.json", folder, "checks.json", "application/json")
     write_state(folder, {"status": "ready", "built": dt.datetime.now(IST).isoformat(timespec="minutes"), **checks})
     say(f"Done in {(time.time() - t0) / 60:.1f} min: video {vid} is in Drive > Video Factory > Ready.")
+    if not draft:
+        tracker.record(vid, "built", "done", say=say)
     say(f"  length {checks['length_sec']}s, loudness {checks['loudness_lufs']} LUFS, "
         f"voice {checks['voice_speed']}, scenes to hear again: {checks['scenes_to_check'] or 'none'}")
 
@@ -282,6 +285,9 @@ def publish_youtube(vid: str) -> None:
                  approved=dt.datetime.now(IST).isoformat(timespec="minutes"))
     write_state(folder, state)
     say(f"  uploaded as private, {cap}; publish time {'set' if when else 'not set: tap Public in YouTube Studio'}")
+    tracker.record(vid, "youtube", "private",
+                   f"goes public {dt.datetime.fromisoformat(when.replace('Z', '+00:00')).astimezone(IST):%d %b %H:%M}"
+                   if when else "uploaded as private; tap Public in YouTube Studio", say=say)
 
 
 # ----------------------------------------------------------------------------- Instagram
@@ -308,6 +314,7 @@ def post_instagram() -> None:
             g.drive_share_link_off(mp4["id"], pid)  # the link closes whatever happened
         state.update(status="posted", instagram_id=post, instagram_posted=dt.datetime.now(IST).isoformat(timespec="minutes"))
         write_state(item["id"], state)
+        tracker.record(vid, "instagram", "done", say=say)
         g.drive_move(item["id"], f["ready"], f["posted"])
         say("  posted as a Reel; Drive link closed; moved to Posted")
         return
@@ -357,18 +364,32 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         if yt_done and ig_done:
             continue
         say(f"Posting video {vid}")
+        seen = tracker.latest()
+        if seen.get((vid, "approved_to_post"), ("",))[0] != "done":
+            tracker.record(vid, "approved_to_post", "done", "seen by the scheduler", say=say)
+        tracker.record(vid, "picked_up", "done", say=say)
         LOGS.mkdir(parents=True, exist_ok=True)
         mp4 = g.drive_download(g.drive_find(f"{vid}.mp4", item["id"])["id"], LOGS / f"{vid}.mp4")
         if not yt_done:
-            yid = g.youtube_upload(mp4, meta["youtube_title"], meta["youtube_description"], meta.get("tags", []), None)
+            try:
+                yid = g.youtube_upload(mp4, meta["youtube_title"], meta["youtube_description"], meta.get("tags", []), None)
+            except Exception:
+                tracker.record(vid, "youtube", "failed", say=say)
+                raise
             state.update(youtube_id=yid, youtube_uploaded=dt.datetime.now(IST).isoformat(timespec="minutes"))
             write_state(item["id"], state)
             say("  YouTube: uploaded")
+            tracker.record(vid, "youtube", "private", "uploaded as private; tap Public in YouTube Studio", say=say)
         if not ig_done:
-            post = ig.post_reel_file(mp4, meta["instagram_caption"])
+            try:
+                post = ig.post_reel_file(mp4, meta["instagram_caption"])
+            except Exception:
+                tracker.record(vid, "instagram", "failed", say=say)
+                raise
             state.update(instagram_id=post, instagram_posted=dt.datetime.now(IST).isoformat(timespec="minutes"))
             write_state(item["id"], state)
             say("  Instagram: posted as a Reel")
+            tracker.record(vid, "instagram", "done", say=say)
         state["status"] = "posted"
         write_state(item["id"], state)
         g.drive_move(item["id"], f["ready"], f["posted"])
@@ -393,10 +414,22 @@ def main() -> None:
     sub.add_parser("refresh-instagram-token")
     sub.add_parser("check-instagram")
     sub.add_parser("post-next")
+    r = sub.add_parser("record-status")
+    r.add_argument("video")
+    r.add_argument("step", choices=tracker.STEPS)
+    r.add_argument("result", nargs="?", default="done")
     a = ap.parse_args()
     try:
         if a.cmd == "build":
-            build(a.video, a.voice, a.draft)
+            try:
+                build(a.video, a.voice, a.draft)
+            except BaseException:
+                if not a.draft:
+                    tracker.record(a.video, "built", "failed", say=say)
+                raise
+        elif a.cmd == "record-status":
+            if not tracker.record(a.video, a.step, a.result, say=say):
+                raise SystemExit("The tracker line was not saved. See the reason above.")
         elif a.cmd == "publish-youtube":
             publish_youtube(a.video)
         elif a.cmd == "post-instagram":

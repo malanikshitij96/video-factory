@@ -10,7 +10,7 @@ live in a separate private repository and in Drive, and the run logs show only v
 step names and timings.
 
 - `pipeline/` turns a storyboard into a video: `scenes_build.py`, `voice_clone.py`, `render.py`, `assemble.py`
-- `factory/` the cloud steps: Drive, YouTube and Instagram, and `run.py` that GitHub calls
+- `factory/` the cloud steps: Drive, YouTube and Instagram, `run.py` that GitHub calls, and `status.py`, which adds a line to the tracker's status file (in the private repository) after each step
 - `.github/workflows/` build, publish to YouTube, post to Instagram, renew the Instagram sign-in, leak check
 - `setup/` one-time setup helpers and the leak check
 
