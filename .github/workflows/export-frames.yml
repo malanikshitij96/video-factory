@@ -1,0 +1,42 @@
+# One still from the middle of each screen of a built video, for the owner's review.
+# The stills are encrypted to the review key given at start (a public key), so the artifact is unreadable
+# to anyone else, and it is kept for one day only. The log shows only the video number and a count.
+name: Export review stills
+run-name: Review stills ${{ inputs.video }}
+on:
+  workflow_dispatch:
+    inputs:
+      video: {description: "Video number, e.g. 005", required: true}
+      key: {description: "Review public key (armored)", required: true}
+permissions:
+  contents: read
+jobs:
+  stills:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      VIDEO: ${{ inputs.video }}
+      REVIEW_KEY: ${{ inputs.key }}
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+    steps:
+      - run: '[[ "$VIDEO" =~ ^[0-9]{3}$ ]] || { echo "Use the video number only"; exit 1; }'
+      - uses: actions/checkout@v4
+      - run: sudo apt-get update -qq >/dev/null && sudo apt-get install -y -qq ffmpeg >/dev/null
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python factory/export_frames.py "$VIDEO"
+      - name: Encrypt for the review key
+        run: |
+          export GNUPGHOME=$(mktemp -d)
+          printf '%s\n' "$REVIEW_KEY" | gpg --batch --quiet --import
+          tar -C frames -cf stills.tar "$VIDEO"
+          gpg --batch --quiet --trust-model always --encrypt --recipient frames-export --output stills.tar.gpg stills.tar
+          rm -rf frames stills.tar logs
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stills-${{ inputs.video }}
+          path: stills.tar.gpg
+          retention-days: 1
