@@ -133,14 +133,14 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     music_src = content_dir() / "music"
     if music_src.is_dir():
         shutil.copytree(music_src, ROOT / "assets" / "music", dirs_exist_ok=True)
-        # Use whatever track was uploaded if the storyboard's exact file name isn't there.
         sb_path = vdir / "storyboard.json"
         sb = json.loads(sb_path.read_text(encoding="utf-8"))
-        if sb.get("music") and not (ROOT / sb["music"]).exists():
-            tracks = sorted(p for p in (ROOT / "assets" / "music").glob("*") if p.suffix.lower() in (".mp3", ".wav", ".m4a"))
-            if tracks:
-                sb["music"] = f"assets/music/{tracks[0].name}"
+        if sb.get("music") == "rotate" or (sb.get("music") and not (ROOT / sb["music"]).exists()):
+            pick, theme = rotated_track(ROOT / "assets" / "music", vid)
+            if pick:
+                sb["music"] = pick
                 sb_path.write_text(json.dumps(sb, ensure_ascii=False, indent=1), encoding="utf-8")
+                say(f"  music theme: {theme}")
         say(f"  music: {'yes' if sb.get('music') and (ROOT / sb['music']).exists() else 'none found'}")
     py = sys.executable
     q = [] if draft else ["--final"]
@@ -184,6 +184,39 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     say(f"Done in {(time.time() - t0) / 60:.1f} min: video {vid} is in Drive > Video Factory > Ready.")
     say(f"  length {checks['length_sec']}s, loudness {checks['loudness_lufs']} LUFS, "
         f"voice {checks['voice_speed']}, scenes to hear again: {checks['scenes_to_check'] or 'none'}")
+
+
+AUDIO = (".mp3", ".wav", ".m4a")
+ROTATION_START = 5   # video 005 gets the first track in the rotation
+
+
+def rotation_order(music: Path) -> list[tuple[str, str]]:
+    """All tracks as (theme, path), one theme at a time: track 1 of every theme folder, then track 2 of every
+    theme, and so on, so back-to-back videos sound different. Loose files in the music folder form a theme of
+    their own ("other"). Folders and files are taken in name order."""
+    themes = {}
+    for d in sorted(p for p in music.iterdir() if p.is_dir()):
+        t = sorted(f for f in d.iterdir() if f.suffix.lower() in AUDIO)
+        if t:
+            themes[d.name] = t
+    loose = sorted(f for f in music.iterdir() if f.is_file() and f.suffix.lower() in AUDIO)
+    if loose and not themes:
+        themes["other"] = loose
+    order, r = [], 0
+    while any(r < len(t) for t in themes.values()):
+        order += [(name, t[r]) for name, t in themes.items() if r < len(t)]
+        r += 1
+    return [(name, f"assets/music/{p.relative_to(music).as_posix()}") for name, p in order]
+
+
+def rotated_track(music: Path, vid: str) -> tuple[str | None, str | None]:
+    """The track for this video: the video number picks its place in the rotation, so each new video gets the
+    next track, none repeats until all have played, and a rebuild of the same video keeps its track."""
+    order = rotation_order(music)
+    if not order:
+        return None, None
+    theme, path = order[(int(vid) - ROTATION_START) % len(order)]
+    return path, theme
 
 
 def quality_checks(vdir: Path, final: Path) -> dict:
