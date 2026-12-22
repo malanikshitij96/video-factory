@@ -322,7 +322,8 @@ POST_GAP_HOURS = 2           # at least this long between two posts
 def post_next() -> None:
     """Runs every hour. Inside the posting window, and when at least two hours have passed since the last post,
     the oldest built video not yet posted goes to YouTube and Instagram, then to Posted. A video counts as
-    ready once it is built (its script was approved before the build). If none is ready, nothing happens.
+    ready only once it is built and the owner has said yes to posting it ("approved_to_post": true in its
+publish.json, set after his yes in chat). If none is ready, nothing happens.
     A video whose publish.json says "auto_post": false is left for the owner. Plain code: no AI is used."""
     from factory import instagram_api as ig
     now = dt.datetime.now(IST)
@@ -349,8 +350,8 @@ def post_next() -> None:
         if not meta_path.exists():
             continue
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("auto_post") is False:
-            continue
+        if meta.get("auto_post") is False or meta.get("approved_to_post") is not True:
+            continue   # only videos the owner said yes to posting (publish.json "approved_to_post": true)
         yt_done = bool(state.get("youtube_id"))
         ig_done = bool(state.get("instagram_id")) or bool(meta.get("instagram_posted_by_hand"))
         if yt_done and ig_done:
