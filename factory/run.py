@@ -388,7 +388,21 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
             tracker.record(vid, "youtube", "private", "uploaded as private; tap Public in YouTube Studio", say=say)
         if not ig_done:
             try:
-                post = ig.post_reel_file(mp4, meta["instagram_caption"])
+                try:
+                    post = ig.post_reel_file(mp4, meta["instagram_caption"])
+                except SystemExit as e:
+                    if "file upload" not in str(e):
+                        raise
+                    # Meta refused the file itself: let it fetch the same video from a Drive link that is open
+                    # only while Meta reads it, and closed again whatever happens.
+                    say(f"  {e}; trying again with a short-lived Drive link")
+                    fid = g.drive_find(f"{vid}.mp4", item["id"])["id"]
+                    pid, link = g.drive_share_link_on(fid)
+                    try:
+                        post = ig.post_reel(link, meta["instagram_caption"])
+                    finally:
+                        g.drive_share_link_off(fid, pid)
+                        say("  Drive link closed")
             except Exception:
                 tracker.record(vid, "instagram", "failed", say=say)
                 raise
