@@ -315,12 +315,29 @@ def post_instagram() -> None:
 
 
 # ----------------------------------------------------------------------------- scheduled posting
+POST_WINDOW_IST = (8, 23)    # hourly checks from 8:05 AM to 11:05 PM India time may post
+POST_GAP_HOURS = 2           # at least this long between two posts
+
+
 def post_next() -> None:
-    """One posting slot: the oldest built video not yet posted goes to YouTube and Instagram, then to Posted.
-    A video counts as ready once it is built (its script was approved before the build). If none is ready,
-    the slot posts nothing. A video whose publish.json says "auto_post": false is left for the owner."""
+    """Runs every hour. Inside the posting window, and when at least two hours have passed since the last post,
+    the oldest built video not yet posted goes to YouTube and Instagram, then to Posted. A video counts as
+    ready once it is built (its script was approved before the build). If none is ready, nothing happens.
+    A video whose publish.json says "auto_post": false is left for the owner. Plain code: no AI is used."""
     from factory import instagram_api as ig
+    now = dt.datetime.now(IST)
+    if not (POST_WINDOW_IST[0] <= now.hour <= POST_WINDOW_IST[1]):
+        say(f"Outside the posting window ({now:%H:%M} India time); nothing to do")
+        return
     f = factory_folders()
+    last_file = g.drive_find("last-post.json", f["root"])
+    if last_file:
+        LOGS.mkdir(parents=True, exist_ok=True)
+        last = json.loads(g.drive_download(last_file["id"], LOGS / "last-post.json").read_text(encoding="utf-8"))
+        gap = now - dt.datetime.fromisoformat(last["at"])
+        if gap < dt.timedelta(hours=POST_GAP_HOURS, minutes=-10):   # 10 minutes' slack for GitHub's late starts
+            say(f"Last post was {gap.total_seconds() / 3600:.1f} h ago; waiting for the {POST_GAP_HOURS} h gap")
+            return
     for item in g.drive_list(f["ready"]):
         if item["mimeType"] != g.FOLDER:
             continue
@@ -354,6 +371,9 @@ def post_next() -> None:
         state["status"] = "posted"
         write_state(item["id"], state)
         g.drive_move(item["id"], f["ready"], f["posted"])
+        (LOGS / "last-post.json").write_text(json.dumps({"at": dt.datetime.now(IST).isoformat(), "video": vid}),
+                                             encoding="utf-8")
+        g.drive_upload(LOGS / "last-post.json", f["root"], "last-post.json", "application/json")
         say("  moved to Posted")
         return
     say("Nothing ready to post in this slot")
