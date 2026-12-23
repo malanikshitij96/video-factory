@@ -1,78 +1,181 @@
 r"""
-factory/check_posts.py - read-only check of where each video stands on YouTube and Instagram.
+factory/check_posts.py - checks every step of every video by itself and writes status.json for the tracker page.
 
-Reads each video's state in Drive (Ready or Posted), asks YouTube for the upload's privacy status, and lists
-recent Reels on the linked Instagram account. Posts, changes and deletes nothing. The public run log shows only
-video numbers and statuses; the full detail (ids, links, times, caption starts) goes to a file that the workflow
-encrypts to the reviewer's key, so only the reviewer can read it.
+For each video in the private content folder it works out seven steps from the sources themselves:
+  drafted, approved      the script: the tracker's line for it, else the storyboard's own status
+  built                  the finished video file in Drive (Ready or Posted)
+  approved_to_post       the owner's yes in publish.json, or the video having been posted by hand
+  sent                   an upload recorded by the factory, or a post found on the platforms
+  youtube                whether viewers can see the upload (YouTube's public embed check, no sign-in needed)
+  instagram              the Reel found on the linked account (by the id the factory saved, else by its caption)
+Each step is "done", "not" or "failed" (could not be checked), with an India time where one is known. Steps that
+could not be checked are listed under "errors", so nothing is guessed.
 
-Usage (GitHub runs this):  python -m factory.check_posts 003 004 005
+A video posted by hand that is found live on both platforms is also marked as posted in its Drive record and moved
+to Posted, so the scheduler can never post it again.
+
+status.json holds only video numbers, title numbers, step results, times and Instagram links: no titles, captions,
+YouTube ids or anything else from the private content. Plain code: no AI is used.
+
+Usage (GitHub runs this every hour):  python -m factory.check_posts [--out status.json]
 """
 from __future__ import annotations
 
+import argparse
+import datetime as dt
 import json
-import sys
+import re
+from pathlib import Path
+
+import requests
 
 from factory import google_api as g
 from factory import instagram_api as ig
-from factory.run import factory_folders, read_state
+from factory import status as tracker
+from factory.run import IST, content_dir, factory_folders, read_state, write_state
+
+STEPS = ["drafted", "approved", "built", "approved_to_post", "sent", "youtube", "instagram"]
 
 
-def main(vids: list[str]) -> None:
+def ist(text: str | None) -> str | None:
+    """Any ISO time (or a tracker time) as 'YYYY-MM-DD HH:MM' India time; None if empty."""
+    if not text:
+        return None
+    t = str(text).strip()
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}( \d{2}:\d{2})?", t):
+        return t                                    # tracker lines are already India time
+    try:
+        d = dt.datetime.fromisoformat(t.replace("Z", "+00:00").replace("+0000", "+00:00"))
+    except ValueError:
+        return t[:16]
+    if d.tzinfo is None:
+        d = d.replace(tzinfo=IST)
+    return d.astimezone(IST).strftime("%Y-%m-%d %H:%M")
+
+
+def norm(s: str) -> str:
+    return re.sub(r"\W+", " ", (s or "").lower()).strip()[:60]
+
+
+def drive_modified(file_id: str) -> str | None:
+    r = requests.get(f"{g.DRIVE}/files/{file_id}", headers=g._h(), params={"fields": "modifiedTime"}, timeout=30)
+    return r.json().get("modifiedTime") if r.ok else None
+
+
+def visible_on_youtube(yid: str) -> bool:
+    r = requests.get("https://www.youtube.com/oembed", timeout=30,
+                     params={"format": "json", "url": f"https://www.youtube.com/watch?v={yid}"})
+    if r.status_code == 200:
+        return True
+    if r.status_code in (401, 403, 404):
+        return False
+    raise RuntimeError(f"YouTube answered {r.status_code}")
+
+
+def main(out: str) -> None:
+    errors: list[str] = []
+    seen = tracker.latest()
     f = factory_folders()
-    detail = {"videos": {}, "instagram_recent": []}
-    for vid in vids:
-        row = {}
-        folder = None
-        for key in ("ready", "posted"):
-            hit = g.drive_find(vid, f[key], folder=True)
-            if hit:
-                folder, row["drive_folder"] = hit["id"], key
-                break
-        state = read_state(folder) if folder else {}
-        row["state"] = {k: v for k, v in state.items() if k in ("status", "youtube_id", "instagram_id", "approved",
-                                                                 "youtube_uploaded", "instagram_posted")}
+    try:
+        r = requests.get(f"{ig.GRAPH}/{ig.user_id()}/media", timeout=30,
+                         params={"fields": "id,caption,permalink,timestamp", "limit": 50, "access_token": ig._token()})
+        reels = ig._check(r, "media list").get("data", [])
+    except BaseException as e:
+        reels = None
+        errors.append(f"all instagram: account could not be read ({str(e)[:80]})")
+    by_id = {m["id"]: m for m in (reels or [])}
+
+    videos = {}
+    for vdir in sorted(p for p in (content_dir() / "videos").iterdir() if p.is_dir() and p.name.isdigit()):
+        vid = vdir.name
+        steps = {s: {"result": "not", "at": None} for s in STEPS}
+        sb = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8")) if (vdir / "storyboard.json").exists() else {}
+        meta = json.loads((vdir / "publish.json").read_text(encoding="utf-8")) if (vdir / "publish.json").exists() else {}
+        by_hand = bool(meta.get("instagram_posted_by_hand")) or meta.get("auto_post") is False
+
+        def mark(step, result="done", at=None):
+            steps[step] = {"result": result, "at": ist(at)}
+
+        # the script
+        for step in ("drafted", "approved"):
+            if seen.get((vid, step), ("",))[0] == "done":
+                mark(step, at=seen[(vid, step)][1])
+        if steps["drafted"]["result"] != "done" and sb:
+            mark("drafted")
+        if steps["approved"]["result"] != "done" and "approved" in str(sb.get("status", "")).lower():
+            m = re.search(r"\d{4}-\d{2}-\d{2}", str(sb.get("status", "")))
+            mark("approved", at=m.group(0) if m else None)
+
+        # Drive: the built video and the factory's record of what was posted
+        state, folder, parent = {}, None, None
+        try:
+            for key in ("ready", "posted"):
+                hit = g.drive_find(vid, f[key], folder=True)
+                if hit:
+                    folder, parent = hit["id"], key
+                    break
+            if folder:
+                state = read_state(folder)
+                mp4 = g.drive_find(f"{vid}.mp4", folder)
+                if mp4:
+                    mark("built", at=drive_modified(mp4["id"]))
+        except BaseException as e:
+            mark("built", "failed")
+            errors.append(f"{vid} built: Drive could not be read ({str(e)[:80]})")
+
+        # Instagram: the saved id first, else the Reel whose caption matches this video's caption
+        reel = by_id.get(state.get("instagram_id") or "") if reels is not None else None
+        if reels is not None and not reel and meta.get("instagram_caption"):
+            want = norm(meta["instagram_caption"])
+            reel = next((m for m in reels if want and norm(m.get("caption", "")) == want), None)
+        if reels is None:
+            mark("instagram", "failed")
+        elif reel:
+            mark("instagram", at=reel.get("timestamp"))
+
+        # YouTube: can viewers see the upload?
         yid = state.get("youtube_id")
         if yid:
             try:
-                st = g.youtube_status(yid)
-                row["youtube"] = st.get("privacyStatus", "not found") if st else "not found on YouTube"
+                if visible_on_youtube(yid):
+                    mark("youtube", at=state.get("youtube_uploaded") or seen.get((vid, "youtube"), (None, None))[1])
             except BaseException as e:
-                # The sign-in may only allow uploads. YouTube's public embed check needs no sign-in: it answers
-                # for public and unlisted videos, and refuses private or removed ones.
-                import requests
-                oe = requests.get("https://www.youtube.com/oembed", timeout=30,
-                                  params={"format": "json", "url": f"https://www.youtube.com/watch?v={yid}"})
-                row["youtube_api_error"] = f"{type(e).__name__}: {str(e)[:160]}"
-                row["youtube"] = ("public or unlisted (seen without signing in)" if oe.status_code == 200
-                                  else f"private or removed (not visible without signing in, {oe.status_code})")
-        else:
-            row["youtube"] = "no upload recorded by the factory"
-        iid = state.get("instagram_id")
-        if iid:
+                mark("youtube", "failed")
+                errors.append(f"{vid} youtube: could not be checked ({str(e)[:80]})")
+
+        # sent and the owner's yes to post
+        posted_at = [t for t in (state.get("youtube_uploaded"), state.get("instagram_posted"),
+                                 reel.get("timestamp") if reel else None) if t]
+        if yid or reel or state.get("instagram_id"):
+            mark("sent", at=min((ist(t) for t in posted_at), default=None))
+        if meta.get("approved_to_post") is True:
+            mark("approved_to_post", at=seen.get((vid, "approved_to_post"), (None, None))[1])
+        elif by_hand and steps["sent"]["result"] == "done":
+            mark("approved_to_post", at=seen.get((vid, "approved_to_post"), (None, state.get("approved")))[1])
+
+        # A video posted by hand and live on both platforms: record it as posted so the scheduler never posts it.
+        if folder and by_hand and reel and steps["youtube"]["result"] == "done" and state.get("status") != "posted":
             try:
-                row["instagram_permalink"] = ig.permalink(iid)
+                state.update(status="posted", instagram_id=reel["id"], instagram_posted=reel.get("timestamp"),
+                             posted_by_hand=True)
+                write_state(folder, state)
+                if parent == "ready":
+                    g.drive_move(folder, f["ready"], f["posted"])
+                print(f"{vid}: posted by hand; Drive record now says posted")
             except BaseException as e:
-                row["instagram_permalink"] = f"can't read ({str(e)[:120]})"
-        detail["videos"][vid] = row
-        print(f"{vid}: drive {row.get('drive_folder', 'not found')}; youtube {row['youtube'].split(' (')[0]}; "
-              f"instagram {'recorded' if iid else 'not recorded by the factory'}")
-    try:
-        import requests
-        r = requests.get(f"{ig.GRAPH}/{ig.user_id()}/media", timeout=30,
-                         params={"fields": "id,caption,permalink,timestamp,media_type", "limit": 25,
-                                 "access_token": ig._token()})
-        items = ig._check(r, "media list").get("data", [])
-        detail["instagram_recent"] = [{"permalink": i.get("permalink"), "time": i.get("timestamp"),
-                                       "type": i.get("media_type"), "caption_start": (i.get("caption") or "")[:90]}
-                                      for i in items]
-        print(f"instagram: {len(items)} recent posts read")
-    except BaseException as e:
-        detail["instagram_recent"] = f"can't read ({str(e)[:160]})"
-        print("instagram: recent posts could not be read")
-    with open("post-check.json", "w", encoding="utf-8") as fh:
-        json.dump(detail, fh, ensure_ascii=False, indent=1)
+                errors.append(f"{vid} record: could not mark as posted ({str(e)[:80]})")
+
+        videos[vid] = {"title_number": seen.get((vid, "title"), (None,))[0], "steps": steps,
+                       "instagram_link": (reel or {}).get("permalink")}
+        print(f"{vid}: " + ", ".join(f"{s} {steps[s]['result']}" for s in STEPS))
+
+    doc = {"checked_at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "time_zone": "India (IST)",
+           "steps": STEPS, "videos": videos, "errors": errors}
+    Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    print(f"{len(videos)} videos checked, {len(errors)} errors")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1:] or ["003", "004", "005"])
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--out", default="status.json")
+    main(ap.parse_args().out)
