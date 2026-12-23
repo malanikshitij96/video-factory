@@ -57,9 +57,10 @@ def norm(s: str) -> str:
     return re.sub(r"\W+", " ", (s or "").lower()).strip()[:60]
 
 
-def drive_modified(file_id: str) -> str | None:
-    r = requests.get(f"{g.DRIVE}/files/{file_id}", headers=g._h(), params={"fields": "modifiedTime"}, timeout=30)
-    return r.json().get("modifiedTime") if r.ok else None
+def drive_created(file_id: str) -> str | None:
+    """When the file was made. A rebuild replaces the file, so this is the latest build; moving it doesn't change it."""
+    r = requests.get(f"{g.DRIVE}/files/{file_id}", headers=g._h(), params={"fields": "createdTime"}, timeout=30)
+    return r.json().get("createdTime") if r.ok else None
 
 
 def visible_on_youtube(yid: str) -> bool:
@@ -118,7 +119,7 @@ def main(out: str) -> None:
                 state = read_state(folder)
                 mp4 = g.drive_find(f"{vid}.mp4", folder)
                 if mp4:
-                    mark("built", at=drive_modified(mp4["id"]))
+                    mark("built", at=drive_created(mp4["id"]))
         except BaseException as e:
             mark("built", "failed")
             errors.append(f"{vid} built: Drive could not be read ({str(e)[:80]})")
@@ -145,6 +146,7 @@ def main(out: str) -> None:
 
         # sent and the owner's yes to post
         posted_at = [t for t in (state.get("youtube_uploaded"), state.get("instagram_posted"),
+                                 seen.get((vid, "youtube"), (None, None))[1] if yid else None,
                                  reel.get("timestamp") if reel else None) if t]
         if yid or reel or state.get("instagram_id"):
             mark("sent", at=min((ist(t) for t in posted_at), default=None))
