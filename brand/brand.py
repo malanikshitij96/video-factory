@@ -1139,8 +1139,8 @@ def key_line(scene, quote: str, source: str, duration: float | None = None, colo
 
 
 def question_card(scene, question: str, answer: str | None = None, duration: float | None = None):
-    """A question to the viewer in a card, then the answer under it."""
-    qm = txt("?", size=NUMBER_SIZE * 1.4, color=AMBER, weight=ULTRABOLD)
+    """A question to the viewer in a card, then the answer under it. The question already ends with its own
+    question mark, so there is no separate big "?" above the card; the card eases in alone."""
     w = wrap(question, 15)
     lines = w.split("\n")
     if len(lines) <= 2 and (len(lines) == 1 or " " in lines[-1]):
@@ -1150,10 +1150,10 @@ def question_card(scene, question: str, answer: str | None = None, duration: flo
     card = panel(CONTENT_W, q.height + 1.0, stroke=AMBER)
     qg = VGroup(card, q.move_to(card))
     a = txt(wrap(answer, 22), size=BODY_SIZE, color=TEAL, weight=BOLD, line_spacing=0.9) if answer else None
-    g = VGroup(qm, qg, *([a] if a else [])).arrange(DOWN, buff=0.4)
+    g = VGroup(qg, *([a] if a else [])).arrange(DOWN, buff=0.4)
     g.set_x(0)
     centre_y(g)
-    scene.play(FadeIn(qm, scale=0.7), FadeIn(qg, shift=UP * 0.2), run_time=0.6)
+    scene.play(FadeIn(qg, shift=UP * 0.25), run_time=0.8, rate_func=smooth)
     if a:
         scene.play(FadeIn(a, shift=UP * 0.2), run_time=0.5)
     scene.pad_to(duration)
