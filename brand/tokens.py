@@ -67,6 +67,7 @@ SUB_HIGHLIGHT = AMBER
 
 # --- Timing ---
 SCENE_GAP_SEC = 0.3          # breath between scenes, applied to audio and video alike
+PAUSE_SEC = 0.5              # silence for each "[pause]" mark inside a scene's spoken words
 
 
 def inr(n: float, decimals: int = 0) -> str:

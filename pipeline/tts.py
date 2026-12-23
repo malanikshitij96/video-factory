@@ -5,6 +5,7 @@ For every scene it writes audio/scene_NN.wav (24 kHz mono), then writes back int
 storyboard.json: duration_sec, the audio path, and a "words" list with each word's start and
 end time. A joined preview (audio/voice_preview.wav) lets you listen to the whole voiceover.
 Scenes whose narration has not changed since the last run are skipped unless --force.
+A "[pause]" mark in the narration becomes PAUSE_SEC of silence (brand/tokens.py) and is never spoken.
 
 Usage:
   .venv\Scripts\python.exe pipeline\tts.py videos\001-slug [--voice af_heart] [--speed 1.0] [--only scene_03] [--force]
@@ -23,7 +24,8 @@ sys.stdout.reconfigure(encoding="utf-8")
 import numpy as np
 import soundfile as sf
 
-from brand.tokens import SCENE_GAP_SEC
+from brand.tokens import PAUSE_SEC, SCENE_GAP_SEC
+from pipeline import pauses
 from pipeline.common import SR, load_storyboard, log, rel, save_storyboard, video_dir
 
 REPO = "hexgrad/Kokoro-82M"   # open weights, downloaded once into the Hugging Face cache
@@ -76,7 +78,8 @@ def main() -> None:
     for scene in sb["scenes"]:
         sid = scene["id"]
         text = scene["narration"].strip()
-        h = hashlib.sha1(f"{voice}|{args.speed}|{text}".encode("utf-8")).hexdigest()[:12]
+        key = f"{voice}|{args.speed}|{text}" + (f"|pause {PAUSE_SEC}" if pauses.has_pauses(text) else "")
+        h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         wav = audio_dir / f"{sid}.wav"
         if args.only and sid != args.only:
             total += scene.get("duration_sec") or 0
@@ -86,7 +89,30 @@ def main() -> None:
             total += scene["duration_sec"]
             continue
         t1 = time.time()
-        audio, words = synth(pipe, text, voice, args.speed)
+        pieces, _ = pauses.check_split(text, text, sid)
+        chunks, words, off = [], [], 0.0
+        for k, piece in enumerate(pieces):
+            if k:
+                chunks.append(pauses.silence(SR, PAUSE_SEC))
+                off += PAUSE_SEC
+            if not piece:
+                continue
+            a, ws = synth(pipe, piece, voice, args.speed)
+            if len(pieces) > 1:  # trim the piece's own leading/trailing silence so each pause is exactly PAUSE_SEC
+                lo, hi = pauses.edges(a, SR)
+                lo = lo if k > 0 else 0
+                hi = hi if k < len(pieces) - 1 else len(a)
+                a = a[lo:hi]
+                cut = lo / SR
+                ws = [{**w, "start": None if w["start"] is None else round(max(0.0, w["start"] - cut) + off, 3),
+                       "end": None if w["end"] is None else round(max(0.0, w["end"] - cut) + off, 3)} for w in ws]
+            if words and ws and not words[-1]["ws"]:
+                words[-1]["ws"] = " "
+            words += ws
+            chunks.append(a)
+            off += len(a) / SR
+        audio = np.concatenate(chunks) if chunks else np.zeros(0, dtype=np.float32)
+        pauses.check_words(words, sid)
         sf.write(wav, audio, SR)
         dur = round(len(audio) / SR, 3)
         scene.update({"duration_sec": dur, "audio": f"audio/{wav.name}", "words": words, "narration_hash": h})

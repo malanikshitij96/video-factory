@@ -1,0 +1,25 @@
+# Test only: checks that "[pause]" marks in a script become half-second silences and are never spoken or
+# captioned. Uses the voice model's own stock voice and a made-up test line: no private content, no secrets.
+name: Test pauses
+on: workflow_dispatch
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: astral-sh/setup-uv@v6
+      - name: Model cache (voice and listener weights only)
+        uses: actions/cache@v4
+        with:
+          path: ~/.cache/huggingface
+          key: models-chatterbox-0.1.7-whisper-small.en
+      - name: Voice environment
+        run: |
+          uv venv -q -p 3.11 .venv-voice
+          uv pip install -q -p .venv-voice/bin/python torch==2.6.0 torchaudio==2.6.0 --index-url https://download.pytorch.org/whl/cpu
+          uv pip install -q -p .venv-voice/bin/python -r factory/requirements-voice.txt
+      - name: Test
+        run: .venv-voice/bin/python tests/pause_test.py

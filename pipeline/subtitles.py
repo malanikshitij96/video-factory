@@ -19,6 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from brand.tokens import (FONT, SCENE_GAP_SEC, SUB_FONT_PX, SUB_MARGIN_SIDE_PX, SUB_MARGIN_V_PX, SUB_MAX_WORDS,
                           SUB_OUTLINE, SUB_TEXT)
+from pipeline import pauses
 from pipeline.common import load_storyboard, log, rel, video_dir
 
 MAX_CUE_SEC = 3.5
@@ -122,6 +123,8 @@ def write_subtitles(vdir: Path, timeline: dict | None = None) -> tuple[Path, Pat
     if not words:
         sys.exit("No word timings in the storyboard. Run tts.py first.")
     cues = build_cues(words)
+    for c in cues:  # a pause mark must never be captioned
+        pauses.check_clean(c["text"], "captions", "the subtitles")
 
     srt = vdir / "subtitles.srt"
     srt.write_text("".join(f"{i}\n{srt_time(c['start'])} --> {srt_time(c['end'])}\n{c['text']}\n\n"

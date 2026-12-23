@@ -12,6 +12,10 @@ script words, so captions always show the approved text. A scene may have "speak
 says, e.g. "Shitij" so the name is pronounced right) beside "narration" (what the captions show).
 Scenes with no narration (the outro) get silence of their set duration.
 
+Pauses: a "[pause]" mark inside the narration (and inside "speak") splits the line; each piece is voiced
+on its own and the pieces are joined with PAUSE_SEC of silence (brand/tokens.py), with word timings
+shifted to match. The mark is never spoken and never captioned (pipeline/pauses.py checks this).
+
 Usage:
   python pipeline/voice_clone.py videos/003-slug --voice-dir <folder with reference.wav and settings.json>
          [--voice primary|backup] [--only scene_03] [--force] [--tries 3] [--device cpu|cuda]
@@ -32,6 +36,8 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 import numpy as np
 import soundfile as sf
 
+from brand.tokens import PAUSE_SEC
+from pipeline import pauses
 from pipeline.common import SR, load_storyboard, log, save_storyboard, video_dir
 
 MAX_WRONG = 0.15        # share of words allowed to come back different before a retake
@@ -96,7 +102,7 @@ def main() -> None:
     settings_all = json.loads((vd / "settings.json").read_text(encoding="utf-8"))
     which = args.voice or sb.get("voice") or "primary"
     st = settings_all[which]
-    ref = str(vd / "reference.wav")
+    ref = str(vd / "reference.wav") if (vd / "reference.wav").exists() else None  # None: the model's own stock voice (tests)
     audio_dir = vdir / "audio"
     audio_dir.mkdir(exist_ok=True)
 
@@ -117,7 +123,8 @@ def main() -> None:
         text = scene.get("narration", "").strip()
         say = scene.get("speak", text).strip()
         wav = audio_dir / f"{sid}.wav"
-        h = hashlib.sha1(f"{which}|{st}|{say}|{text}".encode("utf-8")).hexdigest()[:12]
+        key = f"{which}|{st}|{say}|{text}" + (f"|pause {PAUSE_SEC}" if pauses.has_pauses(say + text) else "")
+        h = hashlib.sha1(key.encode("utf-8")).hexdigest()[:12]
         if not args.force and scene.get("narration_hash") == h and wav.exists():
             log(f"  {sid}: unchanged, kept")
             continue
@@ -126,35 +133,75 @@ def main() -> None:
             sf.write(wav, np.zeros(int(dur * SR), dtype=np.float32), SR)
             scene.update({"duration_sec": dur, "audio": f"audio/{wav.name}", "words": [], "narration_hash": h})
             continue
-        best = None
-        for attempt in range(args.tries):
-            seed = int(st["seed"]) + 7919 * idx + 104729 * attempt
-            torch.manual_seed(seed)
-            t1 = time.time()
-            out = tts.generate(say, audio_prompt_path=ref, temperature=st["temperature"],
-                               exaggeration=st["exaggeration"], cfg_weight=st["cfg_weight"])
-            gen_total += time.time() - t1
-            audio = out.squeeze(0).numpy().astype(np.float32)
-            if tts.sr != SR:
-                import librosa
-                audio = librosa.resample(audio, orig_sr=tts.sr, target_sr=SR)
-            import librosa  # installed with Chatterbox; faster-whisper expects 16 kHz audio
-            segs, _ = asr.transcribe(librosa.resample(audio, orig_sr=SR, target_sr=16000), language="en",
-                                     word_timestamps=True, beam_size=1)
-            heard = [{"word": w.word.strip(), "start": w.start, "end": w.end} for s in segs for w in (s.words or [])]
-            wrong = wrong_share(say.split(), [x["word"] for x in heard])
-            if best is None or wrong < best[0]:
-                best = (wrong, audio, heard, attempt + 1)
-            if wrong <= MAX_WRONG:
-                break
-        wrong, audio, heard, takes = best
-        if heard:  # trim long silence after the last word
-            end = min(len(audio), int((heard[-1]["end"] + TAIL_SEC) * SR))
-            audio = audio[:end]
+        say_pieces, text_pieces = pauses.check_split(say, text, sid)
+        n_pauses = len(say_pieces) - 1
+        chunks, words, off, takes_all, wrong_sum, said_n = [], [], 0.0, 1, 0.0, 0
+        for k, (sp, tp) in enumerate(zip(say_pieces, text_pieces)):
+            if k:  # one pause for every mark
+                chunks.append(pauses.silence(SR, PAUSE_SEC))
+                off += PAUSE_SEC
+            if not sp:
+                continue
+            best = None
+            for attempt in range(args.tries):
+                seed = int(st["seed"]) + 7919 * idx + 104729 * attempt + 15485863 * k
+                torch.manual_seed(seed)
+                t1 = time.time()
+                out = tts.generate(sp, audio_prompt_path=ref, temperature=st["temperature"],
+                                   exaggeration=st["exaggeration"], cfg_weight=st["cfg_weight"])
+                gen_total += time.time() - t1
+                audio = out.squeeze(0).numpy().astype(np.float32)
+                if tts.sr != SR:
+                    import librosa
+                    audio = librosa.resample(audio, orig_sr=tts.sr, target_sr=SR)
+                import librosa  # installed with Chatterbox; faster-whisper expects 16 kHz audio
+                segs, _ = asr.transcribe(librosa.resample(audio, orig_sr=SR, target_sr=16000), language="en",
+                                         word_timestamps=True, beam_size=1)
+                heard = [{"word": w.word.strip(), "start": w.start, "end": w.end} for s in segs for w in (s.words or [])]
+                wrong = wrong_share(sp.split(), [x["word"] for x in heard])
+                # The word "pause" heard where the script has none means a mark was spoken: never keep that take.
+                spoke_mark = (sum(norm(x["word"]) == "pause" for x in heard)
+                              > sum(norm(w) == "pause" for w in sp.split()))
+                if spoke_mark:
+                    wrong = max(wrong, 1.0)
+                if best is None or wrong < best[0]:
+                    best = (wrong, audio, heard, attempt + 1, spoke_mark)
+                if wrong <= MAX_WRONG:
+                    break
+            wrong, audio, heard, takes, spoke_mark = best
+            if spoke_mark:
+                raise SystemExit(f"Build stopped: the voice said 'pause' in {sid}; a pause mark reached the voice.")
+            # Trim silence only where a pause follows or comes before, so the pause is exactly PAUSE_SEC.
+            a, b = 0, len(audio)
+            if n_pauses:
+                lo, hi = pauses.edges(audio, SR)
+                if k > 0:
+                    a = lo
+                if k < n_pauses:
+                    b = hi
+            if k == n_pauses and heard:  # the scene's last piece: trim long silence after the last word
+                b = min(b, int((heard[-1]["end"] + TAIL_SEC) * SR))
+            audio = audio[a:b]
+            cut = a / SR
+            heard = [{**x, "start": max(0.0, x["start"] - cut), "end": max(0.0, x["end"] - cut)} for x in heard]
+            dur_k = len(audio) / SR
+            for w in lay_times(tp, heard, dur_k):
+                words.append({**w, "start": round(w["start"] + off, 3), "end": round(w["end"] + off, 3)})
+            chunks.append(audio)
+            off += dur_k
+            takes_all = max(takes_all, takes)
+            wrong_sum += wrong * len(sp.split())
+            said_n += len(sp.split())
+        audio = np.concatenate(chunks) if chunks else pauses.silence(SR, 0.1)
+        wrong = wrong_sum / said_n if said_n else 0.0
+        takes = takes_all
+        pauses.check_words(words, sid)
         sf.write(wav, audio, SR)
         dur = round(len(audio) / SR, 3)
-        scene.update({"duration_sec": dur, "audio": f"audio/{wav.name}", "words": lay_times(text, heard, dur),
+        scene.update({"duration_sec": dur, "audio": f"audio/{wav.name}", "words": words,
                       "narration_hash": h, "voice_check": {"takes": takes, "words_off": round(wrong, 2)}})
+        if n_pauses:
+            scene["voice_check"]["pauses"] = n_pauses
         spoken_total += dur
         made += 1
         flag = "  CHECK BY EAR" if wrong > MAX_WRONG else ""
