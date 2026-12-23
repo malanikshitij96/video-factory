@@ -1324,29 +1324,35 @@ def block_map(scene, blocks: list, current: int, kind: str = "warn", duration: f
 
 
 def route_map(scene, stops: list, current: int, title: str | None = None, duration: float | None = None,
-              label: str = "Layer"):
-    """Progress through a multi-part video as a winding route: stops=[(name, line)], current = stop number from 1.
-    Finished stops are greyed with a tick, the current stop is lit in amber, later stops are dim."""
+              label: str = "Layer", color: str = AMBER):
+    """Progress through a multi-part video as a winding route: stops=[(name, line)] or [name], current = stop
+    number from 1. Finished stops are greyed with a tick, the current stop is lit in `color` (amber, or green for a
+    'good' block), later stops are dim. label="" shows the names alone (the number is in the disc). The route fills
+    the content area under the PayWise India label (and a block label, if the screen has one)."""
     h = _heading(scene, title)
     n = len(stops)
-    ys = [3.4 - i * (7.4 / max(1, n - 1)) for i in range(n)]
-    xs = [(-2.7 if i % 2 == 0 else 2.7) for i in range(n)]
+    top = (h.get_bottom()[1] - 0.6 if h is not None else content_top()) - 1.05   # the lit disc's ring stays clear
+    bottom = CONTENT_BOTTOM_Y + 1.05
+    ys = [top - i * ((top - bottom) / max(1, n - 1)) for i in range(n)]
+    xs = [(-3.0 if i % 2 == 0 else 3.0) for i in range(n)]
     pts = [np.array([x, y, 0]) for x, y in zip(xs, ys)]
+    bend = min(2.2, (top - bottom) / max(1, n - 1) * 0.6)
     segs = VGroup()
     for i in range(n - 1):
         a, b = pts[i], pts[i + 1]
-        path = CubicBezier(a, a + DOWN * 2.2, b + UP * 2.2, b)
-        done = i + 1 < current
-        if done:
+        path = CubicBezier(a, a + DOWN * bend, b + UP * bend, b)
+        if i + 1 < current:
             path.set_stroke(TEAL, width=14)
         else:
             path = DashedVMobject(path.set_stroke(BORDER, width=10), num_dashes=18)
         segs.add(path)
     stops_g, labels = VGroup(), VGroup()
-    for i, ((name, line), p) in enumerate(zip(stops, pts), 1):
+    for i, (stop, p) in enumerate(zip(stops, pts), 1):
+        stop = [stop] if isinstance(stop, str) else list(stop)
+        name, line = stop[0], (stop[1] if len(stop) > 1 else "")
         state = "done" if i < current else ("now" if i == current else "next")
         r = 0.62 if state == "now" else 0.48
-        col = {"done": MUTED, "now": AMBER, "next": BORDER}[state]
+        col = {"done": MUTED, "now": color, "next": BORDER}[state]
         disc = Circle(radius=r, fill_color=col if state != "next" else BG, fill_opacity=1,
                       stroke_color=col if state != "next" else MUTED, stroke_width=6).move_to(p)
         if state == "done":
@@ -1355,12 +1361,17 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
             mark = txt(str(i), size=BODY_SIZE + (8 if state == "now" else 0), color=BG if state == "now" else MUTED, weight=ULTRABOLD).move_to(p)
         g = VGroup(disc, mark)
         if state == "now":
-            g.add_to_back(Circle(radius=r + 0.28, stroke_color=AMBER, stroke_width=4, stroke_opacity=0.5).move_to(p))
+            g.add_to_back(Circle(radius=r + 0.28, stroke_color=color, stroke_width=4, stroke_opacity=0.5).move_to(p))
         stops_g.add(g)
         tcol = {"done": MUTED, "now": TEXT, "next": MUTED}[state]
-        nm = txt(f"{label} {i}: {name}", size=BODY_SIZE - (0 if state == "now" else 6), color=AMBER if state == "now" else tcol, weight=ULTRABOLD)
-        ln = txt(wrap(line, 18), size=SMALL_SIZE, color=tcol, weight=MEDIUM, line_spacing=0.85)
-        lab = VGroup(nm, ln).arrange(DOWN, buff=0.12, aligned_edge=LEFT if p[0] < 0 else RIGHT)
+        room = abs(p[0]) + 4.0 - 0.62 - 0.35 - 0.05
+        head = f"{label} {i}: {name}" if label else name
+        nm = txt(_wrap_to(head, room, BODY_SIZE, ULTRABOLD), size=BODY_SIZE, color=color if state == "now" else tcol,
+                 weight=ULTRABOLD, line_spacing=0.85)
+        parts = [nm]
+        if line:
+            parts.append(txt(wrap(line, 18), size=SMALL_SIZE, color=tcol, weight=MEDIUM, line_spacing=0.85))
+        lab = VGroup(*parts).arrange(DOWN, buff=0.12, aligned_edge=LEFT if p[0] < 0 else RIGHT)
         if p[0] < 0:
             lab.next_to(g, RIGHT, buff=0.35)
         else:
@@ -1368,11 +1379,9 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
         if state != "now":
             lab.set_opacity(0.6 if state == "done" else 0.45)
         labels.add(lab)
-    whole = VGroup(segs, stops_g, labels)
-    _place(whole, h)
     scene.add(segs, stops_g, labels)
     cur = stops_g[current - 1]
-    scene.play(Indicate(cur, color=AMBER, scale_factor=1.15), run_time=0.8)
+    scene.play(Indicate(cur, color=color, scale_factor=1.15), run_time=0.5)
     scene.pad_to(duration)
 
 
