@@ -1555,7 +1555,7 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
         a, b = pts[i], pts[i + 1]
         bend = (a[1] - b[1]) * 0.8
         path = CubicBezier(a, a + DOWN * bend, b + UP * bend, b)
-        if i + 1 < current:
+        if i + 2 < current:   # roads already travelled; the one into the lit stop is drawn in below
             path.set_stroke(TEAL, width=14)
         else:
             path = DashedVMobject(path.set_stroke(BORDER, width=10), num_dashes=18)
