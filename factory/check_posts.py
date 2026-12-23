@@ -37,8 +37,15 @@ def main(vids: list[str]) -> None:
             try:
                 st = g.youtube_status(yid)
                 row["youtube"] = st.get("privacyStatus", "not found") if st else "not found on YouTube"
-            except Exception as e:
-                row["youtube"] = f"can't read ({str(e)[:120]})"
+            except BaseException as e:
+                # The sign-in may only allow uploads. YouTube's public embed check needs no sign-in: it answers
+                # for public and unlisted videos, and refuses private or removed ones.
+                import requests
+                oe = requests.get("https://www.youtube.com/oembed", timeout=30,
+                                  params={"format": "json", "url": f"https://www.youtube.com/watch?v={yid}"})
+                row["youtube_api_error"] = f"{type(e).__name__}: {str(e)[:160]}"
+                row["youtube"] = ("public or unlisted (seen without signing in)" if oe.status_code == 200
+                                  else f"private or removed (not visible without signing in, {oe.status_code})")
         else:
             row["youtube"] = "no upload recorded by the factory"
         iid = state.get("instagram_id")
