@@ -80,7 +80,7 @@ def check(scene) -> list[str]:
             found.append("text_too_small")
         src = getattr(t, "original_text", "")
         lines = [l for l in src.split("\n") if l.strip()]
-        if (len(lines) > 1 and len(src.split()) >= 4 and len(lines[-1].split()) == 1
+        if (len(lines) > 1 and len(src.split()) >= 4 and len(lines[-1].split()) == 1 and not getattr(t, "table_cell", False)
                 and not any(ch.isdigit() for ch in lines[-1])):
             found.append("orphan_word")
 
