@@ -1,7 +1,7 @@
 # Adds one line to the tracker's status file by hand, e.g. to fix a step or to check that the factory may write
 # to it. The log shows only the video number, the step and the result.
 name: Record status
-run-name: Tracker ${{ inputs.video }} ${{ inputs.step }} ${{ inputs.result }}
+run-name: Tracker update
 on:
   workflow_dispatch:
     inputs:

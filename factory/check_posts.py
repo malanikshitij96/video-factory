@@ -163,13 +163,11 @@ def main(out: str) -> None:
                 write_state(folder, state)
                 if parent == "ready":
                     g.drive_move(folder, f["ready"], f["posted"])
-                print(f"{vid}: posted by hand; Drive record now says posted")
             except BaseException as e:
                 errors.append(f"{vid} record: could not mark as posted ({str(e)[:80]})")
 
         videos[vid] = {"title_number": seen.get((vid, "title"), (None,))[0], "steps": steps,
                        "instagram_link": (reel or {}).get("permalink")}
-        print(f"{vid}: " + ", ".join(f"{s} {steps[s]['result']}" for s in STEPS))
 
     doc = {"checked_at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "time_zone": "India (IST)",
            "steps": STEPS, "videos": videos, "errors": errors}

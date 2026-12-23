@@ -98,7 +98,7 @@ def record(video: str, step: str, result: str = "done", note: str = "", say=prin
                 body["sha"] = sha
             code, _ = _call("PUT", f"{API}/repos/{repo}/contents/{path}", token, body)
             if code in (200, 201):
-                say(f"  tracker: {video} {step} {result} recorded")
+                say("  tracker: line recorded")
                 return True
             if code in (409, 422):      # someone else wrote first: read again and retry
                 time.sleep(2 + attempt * 3)
