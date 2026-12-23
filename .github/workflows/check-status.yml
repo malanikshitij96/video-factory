@@ -1,15 +1,15 @@
 # Every hour: checks each video's steps from the sources themselves (script, Drive, YouTube, Instagram) and writes
-# status.json on the "status" branch of this repository, for the tracker page. The file holds only video numbers,
-# title numbers, step results, times and Instagram links. The branch keeps one commit (it is replaced each run),
-# so its history stays small. A video posted by hand that is found live is recorded as posted in Drive, so the
+# status.json on the "status" branch of the owner's PRIVATE content repository (never this public one), for the
+# tracker page. The branch keeps one commit (it is replaced each run), so its history stays small. The public log
+# shows only how many videos were checked. A video posted by hand that is found live is recorded as posted in Drive, so the
 # scheduler never posts it again. Nothing is posted. Plain code: no AI is used.
 name: Check status (hourly)
 on:
   workflow_dispatch:
   schedule:
-    - cron: "20 * * * *"    # every hour at :20 UTC = :50 India time
+    - cron: "13,43 * * * *"    # twice an hour, away from the busy top of the hour: GitHub drops some scheduled runs
 permissions:
-  contents: write
+  contents: read
 concurrency:
   group: posting            # never at the same time as the scheduler
 jobs:
@@ -38,11 +38,17 @@ jobs:
         with: {python-version: "3.12"}
       - run: pip install -q requests
       - run: python -m factory.check_posts --out "$RUNNER_TEMP/status.json"
-      - name: Save status.json on the status branch
+      - name: Save status.json on the private repository's status branch
+        env:
+          WRITE_TOKEN: ${{ secrets.STATUS_TOKEN }}
+          PRIVATE_REPO: ${{ vars.CONTENT_REPO }}
         run: |
+          [ -n "$WRITE_TOKEN" ] || { echo "No STATUS_TOKEN secret: status not saved"; exit 1; }
           mkdir -p "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
           git init -q -b status
           cp "$RUNNER_TEMP/status.json" status.json
           git add status.json
           git -c user.name="video-factory" -c user.email="video-factory@users.noreply.github.com" commit -q -m "Status check"
-          git push -q -f "https://x-access-token:${{ github.token }}@github.com/${{ github.repository }}.git" status
+          git push -q -f "https://x-access-token:${WRITE_TOKEN}@github.com/${PRIVATE_REPO}.git" status 2>/dev/null \
+            || { echo "Status not saved: STATUS_TOKEN can't write to the private repository"; exit 1; }
+          echo "status saved"
