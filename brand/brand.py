@@ -124,6 +124,25 @@ def corner_mark() -> Text:
     return m
 
 
+def mark_hold(scene, what: str) -> None:
+    """Note the moment a waterfall row or a lit route-map stop is fully on screen. It counts as shown until the
+    next mark in the same scene, or the scene's end; hold_problems() fails the build if that is under MIN_HOLD_SEC."""
+    if not hasattr(scene, "holds"):
+        scene.holds = []
+    scene.holds.append((what, now(scene)))
+
+
+def hold_problems(scene) -> list[str]:
+    marks = getattr(scene, "holds", [])
+    end = now(scene)
+    out = []
+    for i, (what, t) in enumerate(marks):
+        until = marks[i + 1][1] if i + 1 < len(marks) else end
+        if until - t < MIN_HOLD_SEC - 0.05:
+            out.append(f"{what} shown only {until - t:.1f}s (needs {MIN_HOLD_SEC:g}s to read)")
+    return out
+
+
 # ----------------------------------------------------------------------------- base scene
 class BrandScene(Scene):
     """Base class for every scene. Adds the corner mark and knows how to pad to a duration."""
@@ -141,7 +160,7 @@ class BrandScene(Scene):
     def tear_down(self):
         """After the scene's last frame: check the layout and stop the build if anything is wrong."""
         from brand.layout_check import LayoutError, check
-        problems = sorted(set(check(self)) | set(getattr(self, "mid_problems", [])))
+        problems = sorted(set(check(self)) | set(getattr(self, "mid_problems", [])) | set(hold_problems(self)))
         if problems and os.environ.get("LAYOUT_CHECK") == "report":
             print(f"[layout] {type(self).__name__}: {', '.join(problems)}", flush=True)
         elif problems:
@@ -663,15 +682,38 @@ def _note_text(note) -> str:
     return "\n".join(_wrap_to(x, CONTENT_W - 0.25, NOTE_SIZE, MEDIUM) for x in (note if isinstance(note, list) else [note]))
 
 
+def _schedule(cue_t: list, start: float, voice_end: float, step: float) -> list:
+    """When each item appears: at its cue word where it has one, spread evenly between known times where it has
+    none, and never sooner than `step` after the item before (so each stays on screen long enough to read)."""
+    n = len(cue_t)
+    cue_t = list(cue_t)
+    if n and cue_t[0] is None:
+        cue_t[0] = start   # the first item comes at once
+    known = [(-1, start)] + [(i, t) for i, t in enumerate(cue_t) if t is not None] + [(n, max(voice_end, start))]
+    out = list(cue_t)
+    for (i0, t0), (i1, t1) in zip(known, known[1:]):
+        gap = i1 - i0
+        for k in range(i0 + 1, i1):
+            out[k] = t0 + (t1 - t0) * (k - i0) / gap
+    out[0] = max(out[0], start)
+    for k in range(1, n):
+        out[k] = max(out[k], out[k - 1] + step)
+    return out
+
+
 def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | None = None, shown: int = 0,
                    base: float = 0, tag=None, duration: float | None = None, fmt=inr, tag_t2c: dict | None = None,
-                   row_gap: float = 0.4):
+                   row_gap: float = 0.2, cues: list | None = None, words: list | None = None):
     """A waterfall laid out in rows for a phone screen: a starting bar, then red steps down, then the end bar.
     Every row starts at the same left edge: a step's red part sits on a faint bar showing what is left after it.
     Each row is named above its bar, with the amount beside it. Rows 1..shown are already on screen (from the
     screen before); rows up to `upto` appear now, so one waterfall can build across several spoken lines. The layout
     is worked out from all rows, so nothing moves between those screens. base > 0 starts the scale above zero so
-    small steps stay visible; the axis then carries that starting amount as a plain label."""
+    small steps stay visible.
+    Pacing (23 Dec 2026): rows appear one at a time, each as the voice says its cue word (cues: one word or None per
+    row that appears now, then one for the tag), spread evenly where a row has no cue; the newest row stays lit
+    until the next one comes, and every row holds at least MIN_HOLD_SEC, so the screen may run past the voice.
+    `tag` is the screen's result line, shown as the last item in body size (no small notes under the bars)."""
     rows_data = [(start[0], base, start[1], AMBER, "")]
     level = start[1]
     for lab, amt in steps:
@@ -680,48 +722,56 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
     rows_data.append((end[0], base, end[1], GREEN, ""))
     n = len(rows_data)
     upto = n if upto is None else upto
-    left, bar_w, bar_h = GRID_LEFT + 0.2, 3.9, 0.5
+    left, bar_w, bar_h = GRID_LEFT + 0.25, 3.9, 0.42
+    name_size, amt_size = BODY_SIZE - 8, BODY_SIZE   # names 36 px (were 30), amounts 44 px, bars as wide as the screen allows
     X = lambda v: left + bar_w * (v - base) / ((start[1] - base) or 1)
     rows, y = VGroup(), 0.0
     for i, (lab, lo, hi, col, sign) in enumerate(rows_data):
-        name = txt(_wrap_to(lab, CONTENT_W - 0.4, NOTE_SIZE, BOLD), size=NOTE_SIZE, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.9)
+        name = txt(_wrap_to(lab, CONTENT_W - 0.4, name_size, BOLD), size=name_size, color=TEXT, weight=BOLD, line_spacing=0.9)
         x0 = X(lo)
-        w = max(0.14, X(hi) - x0)
-        if col == CORAL and X(hi) - x0 < 0.14:
+        w = max(0.18, X(hi) - x0)
+        if col == CORAL and X(hi) - x0 < 0.18:
             x0 = X(hi) - w   # a very small step is drawn just wide enough to see, ending at the right level
         bar = Rectangle(width=w, height=bar_h, fill_color=col, fill_opacity=1, stroke_width=0)
         ghost = Rectangle(width=max(0.001, x0 - left), height=bar_h, fill_color=SURFACE_2, fill_opacity=1 if col == CORAL else 0, stroke_opacity=0,
                           stroke_width=0)
-        amt = txt(sign + fmt(hi - lo if col == CORAL else hi), size=BODY_SIZE, color=col, weight=ULTRABOLD)
+        amt = txt(sign + fmt(hi - lo if col == CORAL else hi), size=amt_size, color=col, weight=ULTRABOLD)
         name.move_to([left + name.width / 2, y - name.height / 2, 0])
-        y = name.get_bottom()[1] - (0.15 if row_gap >= 0.4 else 0.1)
+        y = name.get_bottom()[1] - 0.08
         row_h = max(bar_h, amt.height)
         bar.move_to([x0 + w / 2, y - row_h / 2, 0])
         ghost.move_to([left + ghost.width / 2, bar.get_y(), 0])
         amt.next_to(bar, RIGHT, buff=0.25)
         y = y - row_h - row_gap
         rows.add(VGroup(name, bar, amt, ghost))
+
     def axis_for(k):
-        """The scale's axis down the left edge of the first k rows, labelled with where the scale starts."""
+        """A plain line down the left edge of the first k rows (no label: no small notes under the bars)."""
         if base <= 0:
             return VGroup()
         vis = VGroup(*rows[:k])
-        a = VGroup(Line([left, vis.get_top()[1] + 0.1, 0], [left, vis.get_bottom()[1] - 0.1, 0], color=BORDER, stroke_width=4))
-        a.add(txt("Scale from " + fmt(base), size=NOTE_SIZE, color=MUTED, weight=MEDIUM).next_to(a[0], DOWN, buff=0.2, aligned_edge=LEFT))
-        return a
+        return VGroup(Line([left - 0.08, vis.get_top()[1] + 0.1, 0], [left - 0.08, vis.get_bottom()[1] - 0.1, 0],
+                           color=BORDER, stroke_width=4))
+
+    t = None
+    if tag:
+        tag_s = " ".join(tag) if isinstance(tag, list) else tag
+        t = txt(_wrap_to(tag_s, CONTENT_W - 0.4, name_size, BOLD), size=name_size, color=TEXT, weight=BOLD,
+                line_spacing=0.9, t2c=tag_t2c or {})
 
     def offset(k):
-        """How far to move the rows so that the first k rows, with their axis, sit centred on the screen."""
+        """How far to move the rows so that the first k rows (and the result line) sit centred on the screen."""
         block = VGroup(*rows[:k], axis_for(k))
-        if tag:
-            block.add(txt(_note_text(tag), size=NOTE_SIZE, line_spacing=0.9).next_to(block, DOWN, buff=0.4))
+        if t is not None:
+            block.add(t.copy().next_to(block, DOWN, buff=0.35))
         target = block.copy()
         centre_y(target)
         return target.get_center()[1] - block.get_center()[1]
 
-    # each screen shows its rows centred; rows already on screen glide to their new place before the next ones appear
+    def frame(mob, col):
+        return SurroundingRectangle(mob, color=col, buff=0.14, corner_radius=0.12, stroke_width=5)
+
     before, after = (offset(shown) if shown else None), offset(upto)
-    t = txt(_note_text(tag), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9, t2c=tag_t2c or {}) if tag else None
     if shown:
         rows.shift(UP * before)
         old_axis = axis_for(shown)
@@ -735,17 +785,36 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
     else:
         rows.shift(UP * after)
         new_axis = axis_for(upto)
-        scene.play(FadeIn(new_axis), run_time=0.3)
+        scene.add(new_axis)
     if t is not None:
-        t.next_to(VGroup(*rows[:upto], new_axis), DOWN, buff=0.4).set_x(left + t.width / 2)
-        scene.add(t)
-    for i in range(shown, upto):
-        scene.play(FadeIn(VGroup(rows[i][0], rows[i][3])), GrowFromEdge(rows[i][1], LEFT if rows_data[i][3] != CORAL else RIGHT),
-                   run_time=0.5)
-        scene.play(FadeIn(rows[i][2], shift=LEFT * 0.1), run_time=0.25)
-    if upto == n:
-        scene.play(Indicate(VGroup(rows[-1][1], rows[-1][2]), color=GREEN, scale_factor=1.05), run_time=0.6)
-    scene.pad_to(duration)
+        t.next_to(VGroup(*rows[:upto], new_axis), DOWN, buff=0.35).set_x(left + t.width / 2)
+
+    items = list(range(shown, upto)) + (["tag"] if t is not None else [])
+    cue_list = list(cues or [])
+    cue_list = (cue_list + [None] * len(items))[: len(items)]
+    try:
+        cue_t = _cue_times(cue_list, words) if words and any(cue_list) else [None] * len(items)
+    except ValueError:
+        cue_t = [None] * len(items)
+    appear = 0.5
+    when = _schedule(cue_t, now(scene), float(duration or 0) - 0.3, MIN_HOLD_SEC + appear)
+    lit = None
+    for k, it in enumerate(items):
+        if when[k] - now(scene) > 1 / 30:
+            scene.wait(when[k] - now(scene))
+        if it == "tag":
+            mob, col, anims = t, AMBER, [FadeIn(t, shift=UP * 0.1)]
+        else:
+            r, col = rows[it], rows_data[it][3]
+            mob = VGroup(r[0], r[1], r[2])
+            anims = [FadeIn(VGroup(r[0], r[3])), GrowFromEdge(r[1], LEFT if col != CORAL else RIGHT), FadeIn(r[2], shift=LEFT * 0.1)]
+        box = frame(mob, col)
+        anims.append(Create(box) if lit is None else ReplacementTransform(lit, box))
+        scene.play(*anims, run_time=appear)
+        lit = box
+        mark_hold(scene, "waterfall row" if it != "tag" else "waterfall result line")
+    # the last item also holds long enough to read, even if the voice has already finished
+    scene.pad_to(max(float(duration or 0), now(scene) + MIN_HOLD_SEC - SCENE_GAP_SEC))
 
 
 def fan_out(scene, top: str, children: list, title: str | None = None, color: str = TEAL,
@@ -1518,15 +1587,28 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
     ex = exs[current - 1] if current else None
     if ex is not None:
         labels[current - 1].remove(ex)
+    road = None
+    if current >= 2:   # the road into the lit stop is drawn slowly, so the eye follows it to the new stop
+        a, b = pts[current - 2], pts[current - 1]
+        bend = (a[1] - b[1]) * 0.8
+        road = CubicBezier(a, a + DOWN * bend, b + UP * bend, b).set_stroke(TEAL, width=14)
     scene.add(segs, stops_g, labels)
+    if road is not None:
+        scene.bring_to_back(road)
+        scene.bring_to_back(segs)
+        scene.play(Create(road), run_time=1.0, rate_func=smooth)
+    lit_at = None
     if current:
-        scene.play(Indicate(stops_g[current - 1], color=color, scale_factor=1.15), run_time=0.5)
+        mark_hold(scene, f"route-map stop {current}")
+        lit_at = now(scene)
+        scene.play(Indicate(stops_g[current - 1], color=color, scale_factor=1.15), run_time=0.6)
     if ex is not None:
         t = (_cue_times([cue], words) or [None])[0] if cue else None
         if t is not None and t - now(scene) > 1 / 30:
             scene.wait(t - now(scene))
         scene.play(FadeIn(ex, shift=UP * 0.15), run_time=0.4)
-    scene.pad_to(duration)
+    # the lit stop stays for the whole spoken line, and at least MIN_HOLD_SEC
+    scene.pad_to(max(float(duration or 0), (lit_at or 0) + MIN_HOLD_SEC - SCENE_GAP_SEC) if (duration or lit_at) else None)
 
 
 def cover_card(scene, title: str, duration: float | None = 0.3, t2c: dict | None = None, accent: str = AMBER):

@@ -70,3 +70,81 @@ def silence(sr: int, seconds: float) -> np.ndarray:
 def check_words(words: list[dict], scene_id: str) -> None:
     """Stop the build if the timed caption words hold a pause mark."""
     check_clean(" ".join(str(w.get("w", "")) for w in words), "captions", scene_id)
+
+
+def _rms(audio: np.ndarray, sr: int) -> tuple[np.ndarray, int]:
+    win = max(1, int(sr * 0.01))
+    n = len(audio) // win
+    return (np.sqrt(np.mean(audio[: n * win].reshape(n, win) ** 2, axis=1)) if n else np.zeros(0)), win
+
+
+def quiet_span(audio: np.ndarray, sr: int, t_end: float, t_start: float, floor_db: float = -40.0,
+               margin: float = 0.02) -> tuple[int, int]:
+    """The silent stretch between a word that ends near t_end and the next that starts near t_start (seconds,
+    from the listener's word times, which can be off by a little): returns (a, b) samples to cut out, keeping
+    `margin` of the quiet on each side so no word is touched. If the words run together, a zero-length cut at the
+    quietest 10 ms in between."""
+    rms, win = _rms(audio, sr)
+    if not len(rms):
+        return 0, 0
+    lo = max(0, int((min(t_end, t_start) - 0.08) / 0.01))
+    hi = min(len(rms), int((max(t_end, t_start) + 0.08) / 0.01) + 1)
+    if hi <= lo:
+        k = min(len(rms) - 1, lo)
+        return k * win, k * win
+    seg = rms[lo:hi]
+    k = lo + int(np.argmin(seg))                       # quietest window in the gap
+    quiet = rms <= rms.max() * 10 ** (floor_db / 20)
+    if not quiet[k]:
+        return k * win, k * win
+    a, b = k, k
+    while a > 0 and quiet[a - 1]:
+        a -= 1
+    while b + 1 < len(quiet) and quiet[b + 1]:
+        b += 1
+    pad = int(sr * margin)
+    a_s, b_s = a * win + pad, (b + 1) * win - pad
+    return (a_s, b_s) if b_s > a_s else (k * win, k * win)
+
+
+def fade(audio: np.ndarray, sr: int, seconds: float, at: str) -> np.ndarray:
+    """A short linear fade at the start ("in") or end ("out") of a piece, so a cut never clicks."""
+    n = min(len(audio), int(sr * seconds))
+    if n <= 1:
+        return audio
+    out = audio.copy()
+    ramp = np.linspace(0.0, 1.0, n, dtype=np.float32)
+    if at == "in":
+        out[:n] *= ramp
+    else:
+        out[-n:] *= ramp[::-1]
+    return out
+
+
+def insert_pauses(audio: np.ndarray, sr: int, cuts: list[tuple[int, int]], seconds: float, fade_sec: float):
+    """Replace each (a, b) stretch of one take with `seconds` of silence. Every piece fades out before a pause
+    and in after it, so no cut clicks. Returns the new audio and a function that moves a time in the take to its
+    time in the new audio."""
+    cuts = sorted(cuts)
+    edges = [0] + [x for ab in cuts for x in ab] + [len(audio)]
+    pieces = [audio[edges[2 * i]:edges[2 * i + 1]] for i in range(len(cuts) + 1)]
+    out = []
+    for i, piece in enumerate(pieces):
+        if i > 0:
+            piece = fade(piece, sr, fade_sec, "in")
+            out.append(silence(sr, seconds))
+        if i < len(pieces) - 1:
+            piece = fade(piece, sr, fade_sec, "out")
+        out.append(piece)
+    new = np.concatenate(out) if out else audio
+    spans = [(a / sr, b / sr) for a, b in cuts]
+
+    def move(t: float) -> float:
+        d = 0.0
+        for a, b in spans:
+            if t >= b:
+                d += seconds - (b - a)
+            elif t > a:
+                return a + d          # inside a cut: where its pause starts
+        return t + d
+    return new, move

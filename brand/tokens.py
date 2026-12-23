@@ -68,6 +68,10 @@ SUB_HIGHLIGHT = AMBER
 # --- Timing ---
 SCENE_GAP_SEC = 0.3          # breath between scenes, applied to audio and video alike
 PAUSE_SEC = 0.5              # silence for each "[pause]" mark inside a scene's spoken words
+MIN_HOLD_SEC = 1.5           # a waterfall row or a lit route-map stop stays on screen at least this long (23 Dec 2026)
+VOICE_WORDS_PER_SEC = 3.0    # reading pace to aim for (Module 1.3 spoke at about 3.0 words a second, pauses left out)
+MAX_SLOWDOWN = 0.05         # a line reading faster than that is slowed by at most 5%, so the voice stays natural
+FADE_SEC = 0.025             # fade at every cut in the voice, so a cut never clicks or clips a word
 
 
 def inr(n: float, decimals: int = 0) -> str:

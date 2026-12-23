@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 import subprocess
 import sys
 import time
@@ -56,6 +57,16 @@ def build_voice_track(vdir: Path, sb: dict, manifest: dict) -> tuple[Path, dict,
     path = vdir / "audio" / "voice_track.wav"
     sf.write(path, track, SR)
     return path, timeline, total
+
+
+def measured_lufs(path: Path) -> float:
+    """Integrated loudness of a file (EBU R128), measured over the whole file."""
+    r = subprocess.run([ffmpeg_exe(), "-hide_banner", "-nostats", "-i", str(path), "-af", "loudnorm=print_format=json",
+                        "-f", "null", "-"], capture_output=True, text=True)
+    m = re.search(r"\{[^{}]*\"input_i\"[^{}]*\}", r.stderr)
+    if not m:
+        sys.exit("Could not measure the voice loudness.")
+    return float(json.loads(m.group(0))["input_i"])
 
 
 def _looped(music: Path, total: float, out_dir: Path) -> Path:
@@ -131,7 +142,11 @@ def main() -> None:
 
     cmd = [ffmpeg_exe(), "-y", "-hide_banner", "-loglevel", "error", "-stats",
            "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(voice)]
-    filters = [f"[1:a]loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample=48000[voice]"]
+    # One fixed gain for the whole voice track (23 Dec 2026): measured first, then applied evenly, with a limiter
+    # that only touches peaks. The old one-pass loudnorm rode the level up in every gap and down when speech came back.
+    gain = VOICE_LUFS - measured_lufs(voice)
+    log(f"Voice levelled as one track: {gain:+.1f} dB")
+    filters = [f"[1:a]volume={gain:.2f}dB,alimiter=limit=0.84:level=false,aresample=48000[voice]"]
     if music:
         music_lufs = VOICE_LUFS + float(sb.get("music_db", MUSIC_LUFS - VOICE_LUFS))   # music_db: dB under the voice
         log(f"Music at {music_lufs:g} LUFS, {VOICE_LUFS - music_lufs:g} dB under the voice")

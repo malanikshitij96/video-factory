@@ -6,6 +6,8 @@ Run by .github/workflows/test-pauses.yml with the voice model's own stock voice 
 2. A short test line with two marks is voiced by pipeline/voice_clone.py.
 3. The silences inside the line are measured, the line is transcribed again, and the captions are built.
 It fails if a pause is shorter than PAUSE_SEC, if "pause" is heard, or if a mark reaches the captions.
+Since 23 Dec 2026 the line is voiced in one take and the pauses are cut in afterwards: it also fails if a
+cut clicks (sound right at the edge of a pause) or if the line was slowed by more than MAX_SLOWDOWN.
 """
 from __future__ import annotations
 
@@ -20,7 +22,7 @@ sys.path.insert(0, str(ROOT))
 import numpy as np
 import soundfile as sf
 
-from brand.tokens import PAUSE_SEC
+from brand.tokens import MAX_SLOWDOWN, PAUSE_SEC
 from pipeline import pauses
 
 LINE = "Basic pay is the base of your salary. [pause] Most other parts are worked out from it. [pause] So it matters."
@@ -100,7 +102,21 @@ def main() -> None:
     srt_text = srt_path.read_text(encoding="utf-8")
     print("subtitles:\n" + srt_text.strip())
 
+    # A cut must not click: the sound just before and just after each pause is faded to (near) nothing.
+    peak = float(np.abs(audio).max()) or 1.0
+    z = np.abs(audio) <= peak * 1e-4
+    edges = [i for i in range(1, len(z)) if z[i] != z[i - 1]]
+    runs = [(edges[k], edges[k + 1]) for k in range(len(edges) - 1) if z[edges[k]] and edges[k + 1] - edges[k] >= int(sr * 0.4)]
+    loud_edges = [round(max(abs(audio[a - 1]), abs(audio[b])) / peak, 3) for a, b in runs if a > 0 and b < len(audio)]
+    print(f"pauses cut in: {len(runs)}; sound at their edges (share of peak): {loud_edges}")
+    slowed = scene["voice_check"].get("slowed", 0)
+    print(f"takes: {scene['voice_check']['takes']}; slowed by {round(slowed * 100)}%")
+
     problems = []
+    if any(x > 0.02 for x in loud_edges):
+        problems.append("a cut at a pause clicks")
+    if slowed > MAX_SLOWDOWN + 1e-6:
+        problems.append("the line was slowed by more than the limit")
     if "pause" in srt_text.lower():
         problems.append("a mark reached the subtitles")
     if len([g for g in gaps if g >= PAUSE_SEC - 0.02]) < 2:
