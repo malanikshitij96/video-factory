@@ -1,0 +1,35 @@
+# Read-only check of where each video stands on YouTube (privacy status) and Instagram (posted Reels).
+# Posts, changes and deletes nothing. The public log shows only video numbers and statuses; the detail
+# (links, times, caption starts) is encrypted to the reviewer's public key and printed as unreadable text.
+name: Check posts (read only)
+on:
+  workflow_dispatch:
+    inputs:
+      videos: {description: "Video numbers, space separated", required: true, default: "003 004 005"}
+      key: {description: "Reviewer public key (armored), for the encrypted detail", required: false}
+permissions:
+  contents: read
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      VIDEOS: ${{ inputs.videos }}
+      REVIEW_KEY: ${{ inputs.key }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python -m factory.check_posts $VIDEOS
+      - name: Encrypted detail
+        if: ${{ inputs.key != '' }}
+        run: |
+          printf '%s\n' "$REVIEW_KEY" | gpg --batch --quiet --import
+          gpg --batch --quiet --trust-model always --armor --encrypt --recipient frames-export --output - post-check.json
+          rm -f post-check.json
