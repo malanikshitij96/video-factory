@@ -1473,16 +1473,17 @@ def market_levels(scene, levels: list, line_label: str = "Market rate", tag: str
 
 
 def wrap_table(scene, headers: list, rows: list, title: str | None = None, duration: float | None = None,
-               widths: list | None = None):
+               widths: list | None = None, size: int = NOTE_SIZE):
     """A table whose cells wrap inside their columns (for words, not figures), at the note size so three columns
-    fit a phone screen. The first column holds the row names in bold."""
+    fit a phone screen. The first column holds the row names in bold.
+    size=BODY_SIZE for a short table whose cells hold a word or two, read from a distance."""
     h = _heading(scene, title)
     n = len(headers)
     cells = [list(headers)] + [list(r) for r in rows]
     pad = 0.4
-    full = [max(txt(str(r[c]), size=NOTE_SIZE, weight=BOLD).width for r in cells) + pad for c in range(n)]
+    full = [max(txt(str(r[c]), size=size, weight=BOLD).width for r in cells) + pad for c in range(n)]
     import re as _re
-    least = [max(txt(wd, size=NOTE_SIZE, weight=BOLD).width for r in cells for wd in _re.findall(r"[^\s-]+-?", str(r[c]))) + pad
+    least = [max(txt(wd, size=size, weight=BOLD).width for r in cells for wd in _re.findall(r"[^\s-]+-?", str(r[c]))) + pad
              for c in range(n)]
     w = list(full)
     while sum(w) > CONTENT_W and any(w[c] > least[c] + 0.05 for c in range(n)):
@@ -1495,7 +1496,7 @@ def wrap_table(scene, headers: list, rows: list, title: str | None = None, durat
     g = VGroup()
     y = 0.0
     for r, row in enumerate(cells):
-        ts = [txt(_wrap_to(str(cell), w[c] - pad, NOTE_SIZE, BOLD, hyphens=True), size=NOTE_SIZE,
+        ts = [txt(_wrap_to(str(cell), w[c] - pad, size, BOLD, hyphens=True), size=size,
                   color=MUTED if r == 0 else TEXT, weight=BOLD if (r == 0 or c == 0) else MEDIUM, line_spacing=0.85)
               for c, cell in enumerate(row)]
         for t in ts:
