@@ -207,7 +207,7 @@ def main() -> None:
             if 0 < si < len(say_times):
                 cuts.append(pauses.quiet_span(audio, SR, say_times[si - 1]["end"], say_times[si]["start"]))
         audio, move = pauses.insert_pauses(audio, SR, cuts, PAUSE_SEC, FADE_SEC)
-        words = [{**w, "start": round(move(w["start"]), 3), "end": round(move(w["end"]), 3)} for w in text_times]
+        words = [{**w, "start": round(move(w["start"], True), 3), "end": round(move(w["end"]), 3)} for w in text_times]
         pauses.check_words(words, sid)
         sf.write(wav, audio, SR)
         dur = round(len(audio) / SR, 3)

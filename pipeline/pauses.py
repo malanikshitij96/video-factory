@@ -139,12 +139,14 @@ def insert_pauses(audio: np.ndarray, sr: int, cuts: list[tuple[int, int]], secon
     new = np.concatenate(out) if out else audio
     spans = [(a / sr, b / sr) for a, b in cuts]
 
-    def move(t: float) -> float:
+    def move(t: float, is_start: bool = False) -> float:
+        """A word's end that falls inside a cut lands where its pause starts; a word's start inside a cut
+        lands where the pause ends (the listener's word times can run a little into the quiet)."""
         d = 0.0
         for a, b in spans:
             if t >= b:
                 d += seconds - (b - a)
             elif t > a:
-                return a + d          # inside a cut: where its pause starts
+                return a + d + (seconds if is_start else 0.0)
         return t + d
     return new, move
