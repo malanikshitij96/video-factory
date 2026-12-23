@@ -13,7 +13,9 @@ Each storyboard scene names a template from brand/brand.py and gives its content
   outro       {}
 Any other template in brand/brand.py can be named directly (route_map, question_card, steps, myth_fact,
 comparison_table, equation, waterfall, waterfall_rows, fan_out, cover_card, app_cta ...); its content keys are that template's
-arguments. A content key named "image" is a file inside the video folder (e.g. assets/paywise-home.png).
+arguments. A scene may carry "tag": {"text": ..., "kind": "warn" | "ok"}, an amber warning or green tick label at the top
+right that says which block of the video the screen is in. A formula's "cues" (one narration word per step) make
+each step appear as the voice says that word. A content key named "image" is a file inside the video folder (e.g. assets/paywise-home.png).
 Colour names are brand names: TEAL, AMBER, CORAL, INDIGO, GREEN, TEXT, MUTED.
 
 Usage:
@@ -35,7 +37,7 @@ TEMPLATES = {
     "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c", "note"]),
     "big_number": ("big_number", ["value", "label", "caption", "start", "color"]),
     "old_vs_new": ("old_vs_new", ["old", "new", "old_label", "new_label", "hold"]),
-    "formula": ("formula_build", ["steps", "highlight_last", "t2c", "note"]),
+    "formula": ("formula_build", ["steps", "highlight_last", "t2c", "note", "title", "cues", "first_note"]),
     "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color", "note"]),
     "bar_chart": ("bar_chart", ["labels", "values", "title", "colors", "max_height"]),
     "outro": ("outro", []),
@@ -51,6 +53,7 @@ from pipeline.common import load_storyboard
 
 SB = load_storyboard(Path(__file__).parent)
 D = {s["id"]: s["duration_sec"] for s in SB["scenes"]}
+W = {s["id"]: s.get("words") or [] for s in SB["scenes"]}
 
 
 def lakh(v):
@@ -98,8 +101,12 @@ def scene_source(scene: dict) -> str:
             for k, v in content.items() if k != "unit"]
     if t == "bar_chart" and content.get("unit") == "lakh":
         args.append("fmt=lakh")
+    if "cues" in content:
+        args.append(f"words=W[{scene['id']!r}]")
     args.append(f"duration=D[{scene['id']!r}]")
-    return f"\n\nclass {scene_class_name(scene['id'])}(BrandScene):\n    def construct(self):\n        {func}(self, {', '.join(args)})\n"
+    tag = scene.get("tag")
+    pre = f"block_tag(self, {tag['text']!r}, {tag.get('kind', 'warn')!r})\n        " if tag else ""
+    return f"\n\nclass {scene_class_name(scene['id'])}(BrandScene):\n    def construct(self):\n        {pre}{func}(self, {', '.join(args)})\n"
 
 
 def main() -> None:

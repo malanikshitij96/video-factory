@@ -8,7 +8,7 @@ Called from BrandScene.tear_down (after a scene's animations, when all its text 
   card_overflow    text that sticks out of the card it sits in
   card_tight       text touching the edge of its card, with no breathing space
   text_overlap     two pieces of text on top of each other
-  label_crowded    text closer than 0.45 units (54 px) to the PayWise India label
+  label_crowded    text closer than 0.45 units (54 px) to the PayWise India label (0.4 to a block label)
   brand_twice      the PayWise India name shown more than once
   orphan_word      a wrapped sentence (4 words or more) whose last line is a single word
   image_too_small  a screenshot shown at less than half its own size, too small to read on a phone
@@ -120,6 +120,15 @@ def check(scene) -> list[str]:
             if t is not mark and _overlap(_box(t), near):
                 found.append("label_crowded")
 
+    tag = getattr(scene, "tag", None)   # a block label under the PayWise India label (block_tag)
+    if tag is not None:
+        tb = _box(tag)
+        near = (tb[0] - 0.4, tb[1] - 0.4, tb[2] + 0.4, tb[3] + 0.4)
+        own = set(map(id, tag.get_family()))
+        for t in texts:
+            if id(t) not in own and t is not mark and _overlap(_box(t), near):
+                found.append("label_crowded")
+
     brand = [t for t in texts if BRAND_NAME.lower() in getattr(t, "original_text", "").lower()]
     if len(brand) > 1:
         found.append("brand_twice")
@@ -130,7 +139,8 @@ def check(scene) -> list[str]:
         if shown_px < src_w * MIN_IMAGE_SCALE:
             found.append("image_too_small")
 
-    content = [m for m in texts + images + cards if m is not mark and m not in (mark.get_family() if mark else [])]
+    skip = set(map(id, (mark.get_family() if mark else []) + (tag.get_family() if tag else [])))
+    content = [m for m in texts + images + cards if id(m) not in skip]
     if content:
         top = max(_box(m)[3] for m in content)
         bottom = min(_box(m)[1] for m in content)

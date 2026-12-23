@@ -4,7 +4,7 @@ burn the subtitles in, and export one MP4.
 
 Sync: each scene's voice file is placed at the measured start of that scene's video clip, so
 frame rounding in one scene never drifts into the next. The voice is loudness-normalised to
-about -16 LUFS; music sits about 20 dB under it with a fade in and out.
+about -16 LUFS; music sits 20 dB under it (or the storyboard's music_db) with a fade in and out.
 
 Usage:
   .venv\Scripts\python.exe pipeline\assemble.py videos\001-slug [--final] [--no-subs] [--no-music] [--out name.mp4]
@@ -29,7 +29,7 @@ from pipeline.common import ROOT, SR, ffmpeg_exe, load_storyboard, log, media_du
 from pipeline.subtitles import write_subtitles
 
 VOICE_LUFS = -16
-MUSIC_LUFS = -36
+MUSIC_LUFS = -36   # default: 20 dB under the voice; a storyboard's "music_db" (e.g. -17) sets it per video
 
 
 def build_voice_track(vdir: Path, sb: dict, manifest: dict) -> tuple[Path, dict, float]:
@@ -133,10 +133,12 @@ def main() -> None:
            "-f", "concat", "-safe", "0", "-i", str(concat), "-i", str(voice)]
     filters = [f"[1:a]loudnorm=I={VOICE_LUFS}:TP=-1.5:LRA=11,aresample=48000[voice]"]
     if music:
+        music_lufs = VOICE_LUFS + float(sb.get("music_db", MUSIC_LUFS - VOICE_LUFS))   # music_db: dB under the voice
+        log(f"Music at {music_lufs:g} LUFS, {VOICE_LUFS - music_lufs:g} dB under the voice")
         music = _looped(music, total, out_dir)
         cmd += ["-stream_loop", "-1", "-i", str(music)]
         fade_out = max(0.0, total - 3.0)
-        filters.append(f"[2:a]atrim=0:{total:.3f},loudnorm=I={MUSIC_LUFS}:TP=-6:LRA=11,aresample=48000,"
+        filters.append(f"[2:a]atrim=0:{total:.3f},loudnorm=I={music_lufs}:TP=-6:LRA=11,aresample=48000,"
                        f"afade=t=in:d=2,afade=t=out:st={fade_out:.3f}:d=3[music]")
         filters.append("[voice][music]amix=inputs=2:duration=first:normalize=0[a]")
     else:

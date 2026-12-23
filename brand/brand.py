@@ -99,10 +99,17 @@ def body_left(group):
     return group
 
 
+_TOP = [CONTENT_TOP_Y - LABEL_GAP]   # where content may start; lower on a screen with a block label (block_tag)
+
+
+def content_top() -> float:
+    return _TOP[0]
+
+
 def centre_y(group):
     """Centre a block vertically in the content area, kept between its top and bottom edges."""
-    group.set_y(CONTENT_MID_Y)
-    top = CONTENT_TOP_Y - LABEL_GAP   # clear of the PayWise India label
+    top = content_top()   # clear of the PayWise India label (and a block label, if any)
+    group.set_y(CONTENT_MID_Y if top >= CONTENT_TOP_Y - LABEL_GAP else (top + CONTENT_BOTTOM_Y) / 2)
     if group.get_top()[1] > top:
         group.shift(DOWN * (group.get_top()[1] - top))
     elif group.get_bottom()[1] < CONTENT_BOTTOM_Y:
@@ -124,6 +131,8 @@ class BrandScene(Scene):
     show_corner_mark = True
 
     def setup(self):
+        _TOP[0] = CONTENT_TOP_Y - LABEL_GAP   # each scene starts with the full content area
+        self.tag = None
         self.mark = None
         if self.show_corner_mark:
             self.mark = corner_mark()
@@ -273,33 +282,76 @@ def old_vs_new(scene, old: str, new: str, old_label: str = "Before", new_label: 
 
 
 def formula_build(scene, steps: list[str], duration: float | None = None, highlight_last: bool = True,
-                  t2c: dict | None = None, note: str | None = None):
+                  t2c: dict | None = None, note=None, title: str | None = None, cues: list | None = None,
+                  words: list | None = None, first_note=None):
+    """A calculation built line by line. first_note: with "---", a note under the first sum. title: a heading above it. note: a smaller line under the sum (a list
+    gives one line each). cues: for each step (not counting "---"), a word of the narration; that step appears
+    when the voice says that word (the words are matched in order). Without the voice's word timings (e.g. for
+    stills before the voice is made) the steps appear one after another as usual."""
+    times = _cue_times(cues, words) if cues else None
+    h = _heading(scene, title)
     if "---" in steps:   # two sums on one spoken line: the first is shown, then the second takes its place
         k = steps.index("---")
-        first = _formula_part(scene, steps[:k], highlight_last, t2c, None)
+        first = _formula_part(scene, steps[:k], highlight_last, t2c, first_note, h, times[:k] if times else None)
         from brand.layout_check import check
         scene.mid_problems = check(scene)   # the first sum is checked too, before it leaves the screen
-        scene.wait(0.6)
+        if times and times[k] is not None:
+            if times[k] - 0.4 - now(scene) > 1 / 30:
+                scene.wait(times[k] - 0.4 - now(scene))
+        else:
+            scene.wait(0.6)
         scene.play(FadeOut(first), run_time=0.4)
-        _formula_part(scene, steps[k + 1:], highlight_last, t2c, note)
+        _formula_part(scene, steps[k + 1:], highlight_last, t2c, note, h, times[k:] if times else None)
         scene.pad_to(duration)
         return
-    _formula_part(scene, steps, highlight_last, t2c, note)
+    _formula_part(scene, steps, highlight_last, t2c, note, h, times)
     scene.pad_to(duration)
 
 
+def _wrap_to(s: str, room: float, size: float, weight) -> str:
+    """Wrap text so each line fits in `room` units, measured with the real font (not a guess per character)."""
+    if txt(s, size=size, weight=weight).width <= room:
+        return s
+    for width in range(len(s) - 1, 5, -1):
+        w = wrap(s, width)
+        if all(txt(line, size=size, weight=weight).width <= room for line in w.split("\n")):
+            return w
+    return wrap(s, 6)
+
+
+def _cue_times(cues: list, words: list | None) -> list | None:
+    """Start time of each cue word in the narration's word timings, matched in order; None if not found."""
+    if not words:
+        return None
+    norm = lambda w: "".join(ch for ch in str(w).lower() if ch.isalnum())
+    out, j = [], 0
+    for c in cues:
+        if not c:
+            out.append(None)
+            continue
+        target = norm(c)
+        for k in range(j, len(words)):
+            if norm(words[k].get("w", words[k].get("word", ""))) == target:
+                out.append(float(words[k]["start"]))
+                j = k + 1
+                break
+        else:
+            raise ValueError(f"cue word {c!r} not found in the narration after word {j}")
+    return out
+
+
 def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dict | None = None,
-                  note: str | None = None):
+                  note=None, heading=None, times: list | None = None):
     """Lines of a calculation appear one under another; the last one gets circled. A note (e.g. where a figure
     comes from) sits under the sum in the smaller note size."""
     if any("  " in s for s in steps):
         # "label  amount" steps: labels wrap on the left, amounts line up on the right edge of the grid
         lines = VGroup()
         amt_w = max(txt(s.partition("  ")[2].strip() or "0", size=BODY_SIZE, weight=ULTRABOLD).width for s in steps)
-        chars = max(8, int((GRID_RIGHT - 0.25 - BODY_LEFT - amt_w - 0.5) / 0.31))   # about 0.31 units a character at body size
+        room = GRID_RIGHT - 0.25 - BODY_LEFT - amt_w - 0.35
         for s in steps:
             lab, _, amt = s.partition("  ")
-            l = txt(wrap(lab.strip(), chars), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9)
+            l = txt(_wrap_to(lab.strip(), room, BODY_SIZE, SEMIBOLD), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9)
             row = VGroup(l)
             if amt.strip():
                 a = txt(amt.strip(), size=BODY_SIZE, weight=ULTRABOLD, t2c=t2c or {})
@@ -320,13 +372,25 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
     group = VGroup(lines)
     n = None
     if note:
-        n = txt(wrap(note, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
+        notes = note if isinstance(note, list) else [note]
+        n = txt("\n".join(_wrap_to(x, CONTENT_W - 0.25, NOTE_SIZE, MEDIUM) for x in notes), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
         group.add(n)
         group.arrange(DOWN, buff=0.7, aligned_edge=LEFT)
-    centre_y(group)
+    if heading is not None:
+        _place(group, heading)
+    else:
+        centre_y(group)
     if not any("  " in s for s in steps):
         body_left(group)
-    scene.play(LaggedStart(*[FadeIn(l, shift=UP * 0.2) for l in lines], lag_ratio=0.6), run_time=0.5 + 0.6 * len(steps))
+    elif n is not None:
+        n.set_x(BODY_LEFT + n.width / 2)
+    if times and any(t is not None for t in times):
+        for l, t in zip(lines, times):
+            if t is not None and t - now(scene) > 1 / 30:
+                scene.wait(t - now(scene))
+            scene.play(FadeIn(l, shift=UP * 0.2), run_time=0.3)
+    else:
+        scene.play(LaggedStart(*[FadeIn(l, shift=UP * 0.2) for l in lines], lag_ratio=0.6), run_time=0.5 + 0.6 * len(steps))
     if highlight_last:
         box = SurroundingRectangle(lines[-1], color=AMBER, stroke_width=5, buff=0.15, corner_radius=0.15)
         group.add(box)
@@ -445,7 +509,7 @@ def _heading(scene, title: str | None):
     if not title:
         return None
     h = fit(txt(wrap(title, 24), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9))
-    h.move_to(ORIGIN).align_to([0, CONTENT_TOP_Y - LABEL_GAP, 0], UP)
+    h.move_to(ORIGIN).align_to([0, content_top(), 0], UP)
     scene.play(FadeIn(h, shift=UP * 0.2), run_time=0.4)
     return h
 
@@ -453,7 +517,7 @@ def _heading(scene, title: str | None):
 def _place(group, heading=None, gap: float = 0.6):
     """Put content under the heading (or the top of the content area) and above the subtitles,
     shrinking it if it is too tall, and centring it in the space left when it is short."""
-    top = (heading.get_bottom()[1] - gap) if heading is not None else CONTENT_TOP_Y - LABEL_GAP
+    top = (heading.get_bottom()[1] - gap) if heading is not None else content_top()
     bottom = CONTENT_BOTTOM_Y + 0.3
     room = top - bottom
     # Nothing is shrunk to fit any more (22 Dec 2026): a block too big for the space fails the layout check.
@@ -585,8 +649,14 @@ def waterfall(scene, start: tuple, steps: list, end: tuple, title: str | None = 
     scene.pad_to(duration)
 
 
+def _note_text(note) -> str:
+    """A note as text: a string is wrapped; a list gives one wrapped line (or more) per item."""
+    return "\n".join(_wrap_to(x, CONTENT_W - 0.25, NOTE_SIZE, MEDIUM) for x in (note if isinstance(note, list) else [note]))
+
+
 def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | None = None, shown: int = 0,
-                   base: float = 0, tag: str | None = None, duration: float | None = None, fmt=inr):
+                   base: float = 0, tag=None, duration: float | None = None, fmt=inr, tag_t2c: dict | None = None,
+                   row_gap: float = 0.4):
     """A waterfall laid out in rows for a phone screen: a starting bar, then red steps down, then the end bar.
     Every row starts at the same left edge: a step's red part sits on a faint bar showing what is left after it.
     Each row is named above its bar, with the amount beside it. Rows 1..shown are already on screen (from the
@@ -605,7 +675,7 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
     X = lambda v: left + bar_w * (v - base) / ((start[1] - base) or 1)
     rows, y = VGroup(), 0.0
     for i, (lab, lo, hi, col, sign) in enumerate(rows_data):
-        name = txt(wrap(lab, 30), size=NOTE_SIZE, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.9)
+        name = txt(_wrap_to(lab, CONTENT_W - 0.4, NOTE_SIZE, BOLD), size=NOTE_SIZE, color=TEXT if col != CORAL else MUTED, weight=BOLD, line_spacing=0.9)
         x0 = X(lo)
         w = max(0.14, X(hi) - x0)
         if col == CORAL and X(hi) - x0 < 0.14:
@@ -615,12 +685,12 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
                           stroke_width=0)
         amt = txt(sign + fmt(hi - lo if col == CORAL else hi), size=BODY_SIZE, color=col, weight=ULTRABOLD)
         name.move_to([left + name.width / 2, y - name.height / 2, 0])
-        y = name.get_bottom()[1] - 0.15
+        y = name.get_bottom()[1] - (0.15 if row_gap >= 0.4 else 0.1)
         row_h = max(bar_h, amt.height)
         bar.move_to([x0 + w / 2, y - row_h / 2, 0])
         ghost.move_to([left + ghost.width / 2, bar.get_y(), 0])
         amt.next_to(bar, RIGHT, buff=0.25)
-        y = y - row_h - 0.4
+        y = y - row_h - row_gap
         rows.add(VGroup(name, bar, amt, ghost))
     def axis_for(k):
         """The scale's axis down the left edge of the first k rows, labelled with where the scale starts."""
@@ -635,14 +705,14 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
         """How far to move the rows so that the first k rows, with their axis, sit centred on the screen."""
         block = VGroup(*rows[:k], axis_for(k))
         if tag:
-            block.add(txt(wrap(tag, 32), size=NOTE_SIZE).next_to(block, DOWN, buff=0.4))
+            block.add(txt(_note_text(tag), size=NOTE_SIZE, line_spacing=0.9).next_to(block, DOWN, buff=0.4))
         target = block.copy()
         centre_y(target)
         return target.get_center()[1] - block.get_center()[1]
 
     # each screen shows its rows centred; rows already on screen glide to their new place before the next ones appear
     before, after = (offset(shown) if shown else None), offset(upto)
-    t = txt(wrap(tag, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9) if tag else None
+    t = txt(_note_text(tag), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9, t2c=tag_t2c or {}) if tag else None
     if shown:
         rows.shift(UP * before)
         old_axis = axis_for(shown)
@@ -1019,16 +1089,21 @@ def timeline(scene, events: list, title: str | None = None, duration: float | No
     scene.pad_to(duration)
 
 
-def steps(scene, items: list, title: str | None = None, duration: float | None = None, color: str = TEAL):
-    """Numbered steps joined by arrows, top to bottom (up to 5)."""
+def steps(scene, items: list, title: str | None = None, duration: float | None = None, color: str = TEAL,
+          highlight: int | None = None, highlight_color: str = AMBER):
+    """Numbered steps joined by arrows, top to bottom (up to 5). highlight = a step number (from 1) drawn in
+    highlight_color: its number, its words and its card's outline."""
     h = _heading(scene, title)
     boxes = VGroup()
     for i, s in enumerate(items, 1):
-        num = Circle(radius=0.34, color=color, fill_color=color, fill_opacity=1)
+        c = highlight_color if i == highlight else color
+        num = Circle(radius=0.34, color=c, fill_color=c, fill_opacity=1)
         nt = txt(str(i), size=SMALL_SIZE, color=BG, weight=ULTRABOLD).move_to(num)
-        t = txt(wrap(s, 22), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85)
+        t = txt(wrap(s, 22), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85, color=c if i == highlight else TEXT)
         row = VGroup(VGroup(num, nt), t).arrange(RIGHT, buff=0.35)
-        b = panel(CONTENT_W, max(1.1, row.height + 0.45))
+        b = panel(CONTENT_W, max(1.1, row.height + 0.45), stroke=c if i == highlight else BORDER)
+        if i == highlight:
+            b.set_stroke(width=5)
         row.move_to(b).align_to(b, LEFT).shift(RIGHT * 0.3)
         boxes.add(VGroup(b, row))
     boxes.arrange(DOWN, buff=0.55)
@@ -1179,6 +1254,72 @@ def chat_bubbles(scene, messages: list, duration: float | None = None):
     for g in bubbles:
         scene.play(FadeIn(g, shift=UP * 0.25), run_time=0.4)
         scene.wait(0.3)
+    scene.pad_to(duration)
+
+
+def _icon(kind: str, size: float = 0.5):
+    """A drawn warning sign (amber triangle with '!') or tick (green disc with a check): no font glyph needed."""
+    if kind == "warn":
+        tri = Triangle(fill_color=AMBER, fill_opacity=1, stroke_color=AMBER, stroke_width=2).scale_to_fit_height(size)
+        bar = RoundedRectangle(corner_radius=0.02, width=size * 0.11, height=size * 0.32, fill_color=BG, fill_opacity=1,
+                               stroke_width=0).move_to(tri.get_center() + UP * size * 0.04)
+        dot = Circle(radius=size * 0.09, fill_color=BG, fill_opacity=1, stroke_width=0).next_to(bar, DOWN, buff=size * 0.06)
+        return VGroup(tri, bar, dot)
+    disc = Circle(radius=size / 2, fill_color=GREEN, fill_opacity=1, stroke_width=0)
+    tick = VMobject(color=BG, stroke_width=6).set_points_as_corners(
+        [[-0.2 * size, 0, 0], [-0.05 * size, -0.16 * size, 0], [0.22 * size, 0.17 * size, 0]]).move_to(disc)
+    return VGroup(disc, tick)
+
+
+def block_tag(scene, text: str, kind: str = "warn"):
+    """A label under the PayWise India label that says which part of a video a screen belongs to, e.g. an amber
+    warning sign with "Risk: Labour Codes not checked yet", or a green tick with "Labour Codes checked first".
+    The content area starts below it. kind: 'warn' (amber) or 'ok' (green)."""
+    col = AMBER if kind == "warn" else GREEN
+    t = txt(text, size=NOTE_SIZE, color=col, weight=BOLD)
+    g = VGroup(_icon(kind), t).arrange(RIGHT, buff=0.2)
+    top = scene.mark.get_bottom()[1] - 0.5 if getattr(scene, "mark", None) is not None else CONTENT_TOP_Y
+    g.move_to([GRID_LEFT + g.width / 2, top - g.height / 2, 0])
+    scene.tag = g
+    scene.add(g)
+    _TOP[0] = g.get_bottom()[1] - LABEL_GAP
+    return g
+
+
+def block_map(scene, blocks: list, current: int, kind: str = "warn", duration: float | None = None):
+    """A wordless map that opens each block of a video: the blocks as stacked bars, numbered. Earlier blocks are
+    ticked and greyed, the current bar is lit in the block's colour (amber 'warn' or green 'ok'), later bars dim."""
+    col = AMBER if kind == "warn" else GREEN
+    bars = VGroup()
+    for i, name in enumerate(blocks, 1):
+        state = "done" if i < current else ("now" if i == current else "next")
+        r = 0.4
+        if state == "done":
+            disc = Circle(radius=r, fill_color=MUTED, fill_opacity=1, stroke_width=0)
+            mark = VMobject(color=BG, stroke_width=9).set_points_as_corners([[-0.17, 0, 0], [-0.04, -0.14, 0], [0.2, 0.16, 0]])
+        elif state == "now":
+            disc = Circle(radius=r, fill_color=col, fill_opacity=1, stroke_width=0)
+            mark = txt(str(i), size=BODY_SIZE, color=BG, weight=ULTRABOLD)
+        else:
+            disc = Circle(radius=r, fill_color=BG, fill_opacity=1, stroke_color=MUTED, stroke_width=4)
+            mark = txt(str(i), size=BODY_SIZE, color=MUTED, weight=ULTRABOLD)
+        mark.move_to(disc)
+        t = txt(wrap(name, 18), size=BODY_SIZE, color=TEXT if state == "now" else MUTED,
+                weight=ULTRABOLD if state == "now" else BOLD, line_spacing=0.85)
+        row = VGroup(VGroup(disc, mark), t).arrange(RIGHT, buff=0.4)
+        b = RoundedRectangle(corner_radius=0.25, width=CONTENT_W, height=max(1.45, row.height + 0.6),
+                             fill_color=SURFACE_2 if state == "now" else SURFACE, fill_opacity=1,
+                             stroke_color=col if state == "now" else BORDER, stroke_width=6 if state == "now" else 2)
+        row.move_to(b).align_to(b, LEFT).shift(RIGHT * 0.35)
+        g = VGroup(b, row)
+        if state == "next":
+            row.set_opacity(0.5)
+        bars.add(g)
+    bars.arrange(DOWN, buff=0.35)
+    bars.set_x(0)
+    centre_y(bars)
+    scene.add(bars)
+    scene.play(Indicate(bars[current - 1], color=col, scale_factor=1.03), run_time=0.5)
     scene.pad_to(duration)
 
 
