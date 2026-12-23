@@ -1427,9 +1427,12 @@ def block_map(scene, blocks: list, current: int, kind: str = "warn", duration: f
 
 
 def market_levels(scene, levels: list, line_label: str = "Market rate", tag: str | None = None,
-                  color: str = TEAL, cues: list | None = None, words: list | None = None, duration: float | None = None):
+                  color: str = TEAL, cues: list | None = None, words: list | None = None, duration: float | None = None,
+                  shown: int = 0, upto: int | None = None):
     """Pay levels against one level line, with no amounts: levels=[(name, height)] with height 1.0 = on the line
-    (e.g. Lead 1.2, Match 1.0, Lag 0.8). Each bar appears as the voice says its cue word."""
+    (e.g. Lead 1.2, Match 1.0, Lag 0.8). Each bar appears as the voice says its cue word.
+    Split over two scenes: upto=1 shows only the first bar (the layout keeps room for all of them); the next scene
+    passes shown=1 to start with that bar already up, and the line and its label already drawn."""
     base_y, unit = -2.6, 4.0              # bar bottoms and the height of the line above them
     n = len(levels)
     slot = CONTENT_W / n
@@ -1453,9 +1456,15 @@ def market_levels(scene, levels: list, line_label: str = "Market rate", tag: str
     shift = whole.copy()
     centre_y(shift)
     whole.shift(UP * (shift.get_center()[1] - whole.get_center()[1]))
-    scene.play(Create(line), FadeIn(lab), *([FadeIn(note)] if note is not None else []), run_time=0.5)
+    if shown:
+        scene.add(line, lab, *([note] if note is not None else []))
+    else:
+        scene.play(Create(line), FadeIn(lab), *([FadeIn(note)] if note is not None else []), run_time=0.5)
     times = _cue_times(cues, words) if cues else None
-    for i in range(n):
+    for i in range(n if upto is None else min(n, upto)):
+        if i < shown:
+            scene.add(bars[i], names[i])
+            continue
         t = times[i] if times else None
         if t is not None and t - now(scene) > 1 / 30:
             scene.wait(t - now(scene))
