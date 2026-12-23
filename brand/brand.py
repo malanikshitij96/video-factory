@@ -723,7 +723,7 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
     n = len(rows_data)
     upto = n if upto is None else upto
     left, bar_w, bar_h = GRID_LEFT + 0.25, 3.9, 0.42
-    name_size, amt_size = BODY_SIZE - 8, BODY_SIZE   # names 36 px (were 30), amounts 44 px, bars as wide as the screen allows
+    name_size, amt_size = BODY_SIZE - 10, BODY_SIZE   # names 34 px (were 30), amounts 44 px, bars as wide as the screen allows
     X = lambda v: left + bar_w * (v - base) / ((start[1] - base) or 1)
     rows, y = VGroup(), 0.0
     for i, (lab, lo, hi, col, sign) in enumerate(rows_data):
@@ -796,7 +796,7 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
         cue_t = _cue_times(cue_list, words) if words and any(cue_list) else [None] * len(items)
     except ValueError:
         cue_t = [None] * len(items)
-    appear = 0.5
+    appear = 0.35
     when = _schedule(cue_t, now(scene), float(duration or 0) - 0.3, MIN_HOLD_SEC + appear)
     lit = None
     for k, it in enumerate(items):
