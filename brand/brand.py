@@ -427,10 +427,13 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
 
 
 def two_column(scene, left_title: str, left_lines: list[str], right_title: str, right_lines: list[str],
-               duration: float | None = None, left_color: str = CORAL, right_color: str = TEAL, note: str | None = None):
+               duration: float | None = None, left_color: str = CORAL, right_color: str = TEAL, note: str | None = None,
+               reveal: str | None = None, side: bool | None = None):
     """Two matched cards, e.g. wages vs outside wages. Both cards use the same heading size (one line), the same item
     size and the same height. Side by side when everything fits on half the width; otherwise one above the other at
-    full width, so nothing wraps unevenly or shrinks."""
+    full width, so nothing wraps unevenly or shrinks. side=True keeps them side by side, each item wrapped to its card.
+    reveal: "left" shows only the left card (the right one stays empty, in its place); "right" shows the left card
+    at once and brings in the right one, so two screens can build one comparison."""
     half_w = CONTENT_W / 2 - 0.15
     inner = lambda w: w - 0.6
 
@@ -439,13 +442,14 @@ def two_column(scene, left_title: str, left_lines: list[str], right_title: str, 
         items_ok = all(txt(l, size=BODY_SIZE, weight=MEDIUM).width <= inner(width) for l in left_lines + right_lines)
         return heads_ok and items_ok
 
-    side = fits(half_w)
+    side = fits(half_w) if side is None else side
     card_w = half_w if side else CONTENT_W
 
     def card(title, lines, color):
         head = txt(_wrap_to(title, inner(card_w), BODY_SIZE, ULTRABOLD), size=BODY_SIZE, color=color, weight=ULTRABOLD,
                    line_spacing=0.9)
-        body = VGroup(*[txt(wrap(l, 22), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9) for l in lines])
+        body = VGroup(*[txt(_wrap_to(l, inner(card_w), BODY_SIZE, MEDIUM), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9)
+                        for l in lines])
         body.arrange(DOWN, buff=0.3, aligned_edge=LEFT)
         return head, body
 
@@ -472,8 +476,14 @@ def two_column(scene, left_title: str, left_lines: list[str], right_title: str, 
         n.next_to(cols, DOWN, buff=0.5).align_to(cols, LEFT)
         group.add(n)
     centre_y(group)
-    scene.play(FadeIn(cols[0], shift=RIGHT * 0.3 if side else DOWN * 0.2), run_time=0.5)
-    scene.play(FadeIn(cols[1], shift=LEFT * 0.3 if side else UP * 0.2), run_time=0.5)
+    if reveal == "left":   # the right card waits as an empty outline, so the screen stays balanced
+        scene.add(cols[1][0].copy().set_fill(BG, opacity=1).set_stroke(opacity=0.35))
+    if reveal == "right":
+        scene.add(cols[0])
+    else:
+        scene.play(FadeIn(cols[0], shift=RIGHT * 0.3 if side else DOWN * 0.2), run_time=0.5)
+    if reveal != "left":
+        scene.play(FadeIn(cols[1], shift=LEFT * 0.3 if side else UP * 0.2), run_time=0.5)
     if n:
         scene.play(FadeIn(n), run_time=0.3)
     scene.pad_to(duration)
@@ -1169,16 +1179,19 @@ def timeline(scene, events: list, title: str | None = None, duration: float | No
 
 def steps(scene, items: list, title: str | None = None, duration: float | None = None, color: str = TEAL,
           highlight: int | None = None, highlight_color: str = AMBER, cues: list | None = None,
-          words: list | None = None):
+          words: list | None = None, size: int | None = None):
     """Numbered steps joined by arrows, top to bottom (up to 5). highlight = a step number (from 1) drawn in
-    highlight_color: its number, its words and its card's outline."""
+    highlight_color: its number, its words and its card's outline. size: the text size (e.g. 44, body size, for
+    short steps; default the small step size)."""
     h = _heading(scene, title)
     boxes = VGroup()
     for i, s in enumerate(items, 1):
         c = highlight_color if i == highlight else color
         num = Circle(radius=0.34, color=c, fill_color=c, fill_opacity=1)
         nt = txt(str(i), size=SMALL_SIZE, color=BG, weight=ULTRABOLD).move_to(num)
-        t = txt(wrap(s, 22), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85, color=c if i == highlight else TEXT)
+        t = (txt(_wrap_to(s, CONTENT_W - 1.4, size, BOLD), size=size, weight=BOLD, line_spacing=0.85,
+                 color=c if i == highlight else TEXT) if size else
+             txt(wrap(s, 22), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85, color=c if i == highlight else TEXT))
         row = VGroup(VGroup(num, nt), t).arrange(RIGHT, buff=0.35)
         b = panel(CONTENT_W, max(1.1, row.height + 0.45), stroke=c if i == highlight else BORDER)
         if i == highlight:
@@ -1227,8 +1240,10 @@ def flow(scene, question: str, yes: tuple, no: tuple, duration: float | None = N
     scene.pad_to(duration)
 
 
-def checklist(scene, items: list, title: str | None = None, results: list | None = None, duration: float | None = None):
-    """Items ticked one by one. results: 'pass' (default), 'fail' or 'n/a' for each item."""
+def checklist(scene, items: list, title: str | None = None, results: list | None = None, duration: float | None = None,
+              cues: list | None = None, words: list | None = None):
+    """Items ticked one by one. results: 'pass' (default), 'fail' or 'n/a' for each item. cues: one narration word
+    for each item, on which that item appears and is ticked."""
     h = _heading(scene, title)
     results = results or ["pass"] * len(items)
     rows = VGroup()
@@ -1248,8 +1263,15 @@ def checklist(scene, items: list, title: str | None = None, results: list | None
     rows.arrange(DOWN, buff=0.5, aligned_edge=LEFT)
     fit(rows)
     rows.set_x(0)
-    _place(rows, h)
-    for r in rows:
+    if h is None:
+        centre_y(rows)
+    else:
+        _place(rows, h)
+    times = _cue_times(cues, words) if cues else None
+    for k, r in enumerate(rows):
+        t = times[k] if times else None
+        if t is not None and t - now(scene) > 1 / 30:
+            scene.wait(t - now(scene))
         scene.play(FadeIn(r[0][0], r[1]), run_time=0.25)
         scene.play(Create(r[0][1]), run_time=0.2)
     scene.pad_to(duration)
@@ -1303,11 +1325,14 @@ def key_line(scene, quote: str, source: str, duration: float | None = None, colo
 
 def question_card(scene, question: str, answer: str | None = None, duration: float | None = None,
                   choices: list | None = None, cue: str | None = None, cues: list | None = None,
-                  words: list | None = None):
+                  words: list | None = None, lead: str | None = None, question_cue: str | None = None,
+                  ok_line: str | None = None, ok_cue: str | None = None):
     """A question to the viewer in a card, then the answer under it. The question already ends with its own
     question mark, so there is no separate big "?" above the card; the card eases in alone.
     choices: in place of one answer, two or three options, each in its own outlined card (for a question the
-    viewer answers). cue: the narration word on which the answer appears; cues: one word for each choice."""
+    viewer answers). cue: the narration word on which the answer appears; cues: one word for each choice.
+    lead: a statement above the card, shown first; question_cue: the narration word on which the card appears.
+    ok_line: a green line with a tick under the answer (the better approach), shown when the voice says ok_cue."""
     w = wrap(question, 15)
     lines = w.split("\n")
     if len(lines) <= 2 and (len(lines) == 1 or " " in lines[-1]):
@@ -1324,16 +1349,40 @@ def question_card(scene, question: str, answer: str | None = None, duration: flo
             after.append(VGroup(b_, t.move_to(b_)))
     elif answer:
         after.append(txt(wrap(answer, 22), size=BODY_SIZE, color=TEAL, weight=BOLD, line_spacing=0.9))
-    g = VGroup(qg, *after).arrange(DOWN, buff=0.4)
+    ok = None
+    if ok_line:
+        ot = txt(_wrap_to(ok_line, CONTENT_W - 1.2, BODY_SIZE, BOLD), size=BODY_SIZE, color=GREEN, weight=BOLD,
+                 line_spacing=0.9)
+        ic = _icon("ok", 0.6)
+        ok = VGroup(ic, ot).arrange(RIGHT, buff=0.3)
+        ic.align_to(ot, UP).shift(DOWN * 0.05)
+    ld = None
+    if lead:
+        ld = txt(_wrap_to(lead, CONTENT_W, BODY_SIZE, BOLD), size=BODY_SIZE, color=MUTED, weight=BOLD, line_spacing=0.9)
+    g = VGroup(*([ld] if ld else []), qg, *after, *([ok] if ok else [])).arrange(DOWN, buff=0.4)
+    if ld:
+        ld.shift(UP * 0.2)
     g.set_x(0)
     centre_y(g)
+
+    def wait_for(word):
+        t = (_cue_times([word], words) or [None])[0] if word else None
+        if t is not None and t - now(scene) > 1 / 30:
+            scene.wait(t - now(scene))
+
     times = _cue_times(cues if choices else ([cue] if cue else None), words) if (cues or cue) else None
+    if ld:
+        scene.play(FadeIn(ld, shift=UP * 0.2), run_time=0.5)
+        wait_for(question_cue)
     scene.play(FadeIn(qg, shift=UP * 0.25), run_time=0.8, rate_func=smooth)
     for k, a_ in enumerate(after):
         t = times[k] if times else None
         if t is not None and t - now(scene) > 1 / 30:
             scene.wait(t - now(scene))
         scene.play(FadeIn(a_, shift=UP * 0.2), run_time=0.5)
+    if ok:
+        wait_for(ok_cue)
+        scene.play(FadeIn(ok, shift=UP * 0.2), run_time=0.5)
     scene.pad_to(duration)
 
 
@@ -1377,10 +1426,10 @@ def _icon(kind: str, size: float = 0.5):
 def block_tag(scene, text: str, kind: str = "warn"):
     """A label under the PayWise India label that says which part of a video a screen belongs to, e.g. an amber
     warning sign with "Risk: Labour Codes not checked yet", or a green tick with "Labour Codes checked first".
-    The content area starts below it. kind: 'warn' (amber) or 'ok' (green)."""
-    col = AMBER if kind == "warn" else GREEN
+    The content area starts below it. kind: 'warn' (amber), 'ok' (green) or 'note' (grey, no sign, e.g. "Illustration")."""
+    col = {"warn": AMBER, "ok": GREEN}.get(kind, MUTED)
     t = txt(text, size=NOTE_SIZE, color=col, weight=BOLD)
-    g = VGroup(_icon(kind), t).arrange(RIGHT, buff=0.2)
+    g = VGroup(_icon(kind), t).arrange(RIGHT, buff=0.2) if kind in ("warn", "ok") else VGroup(t)
     top = scene.mark.get_bottom()[1] - 0.5 if getattr(scene, "mark", None) is not None else CONTENT_TOP_Y
     g.move_to([GRID_LEFT + g.width / 2, top - g.height / 2, 0])
     scene.tag = g
@@ -1518,14 +1567,24 @@ def wrap_table(scene, headers: list, rows: list, title: str | None = None, durat
 
 def route_map(scene, stops: list, current: int, title: str | None = None, duration: float | None = None,
               label: str = "Layer", color: str = AMBER, example: str | None = None, cue: str | None = None,
-              words: list | None = None):
+              words: list | None = None, caption: list | None = None, caption_cues: list | None = None):
     """Progress through a multi-part video as a winding route: stops=[(name, line)] or [name], current = stop
     number from 1 (0: none lit yet). Finished stops are greyed with a tick, the current stop is lit in `color`,
     later stops are dim. label="" shows the names alone (the number is in the disc). example: a line under the
     current stop's words, shown when the voice says `cue`. The route fills the content area under the PayWise
     India label (and a block label, if any); the road between two stops drops further where the upper stop's
-    words hang lower, so it never runs through them."""
+    words hang lower, so it never runs through them. caption: lines about the lit stop in a card under the
+    road, at body size (in place of small words beside the disc); caption_cues: the narration word on which
+    each caption line appears (None: at once)."""
     h = _heading(scene, title)
+    cap = None
+    if caption:
+        lines_ = VGroup(*[txt(_wrap_to(c, CONTENT_W - 0.3, BODY_SIZE, BOLD if k else MEDIUM), size=BODY_SIZE,
+                              color=TEAL if k else TEXT, weight=BOLD if k else MEDIUM, line_spacing=0.9)
+                          for k, c in enumerate(caption)]).arrange(DOWN, buff=0.3, aligned_edge=LEFT)
+        body_left(lines_)
+        lines_.set_y(CONTENT_BOTTOM_Y + 0.2 + lines_.height / 2)
+        cap = VGroup(VGroup(), lines_)   # no card: the road needs the height
     n = len(stops)
     xs = [(-3.15 if i % 2 == 0 else 3.15) for i in range(n)]
     states = ["done" if i < current else ("now" if i == current else "next") for i in range(1, n + 1)]
@@ -1552,8 +1611,8 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
         names.append(nm)
     # how far each stop's words hang below its disc's centre (the name sits level with the disc)
     hang = [max(0.0, (nm.get_y() - lab.get_bottom()[1]) - 0.35) for nm, lab in zip(names, labs)]
-    top = (h.get_bottom()[1] - 0.6 if h is not None else content_top()) - 1.05   # the lit disc's ring stays clear
-    bottom = CONTENT_BOTTOM_Y + 0.6 + hang[-1]
+    top = (h.get_bottom()[1] - 0.6 if h is not None else content_top()) - (1.05 if current == 1 or cap is None else 0.7)   # the lit disc's ring stays clear
+    bottom = (cap.get_top()[1] + 1.05 if cap is not None else CONTENT_BOTTOM_Y + 0.6) + hang[-1]
     extra = [hang[i] * 2.5 for i in range(n - 1)]   # the road falls ~40% of a gap by the time it passes the words
     base = (top - bottom - sum(extra)) / max(1, n - 1)
     ys = [top]
@@ -1617,6 +1676,13 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
         if t is not None and t - now(scene) > 1 / 30:
             scene.wait(t - now(scene))
         scene.play(FadeIn(ex, shift=UP * 0.15), run_time=0.4)
+    if cap is not None:
+        ctimes = _cue_times(caption_cues, words) if caption_cues else None
+        for k, ln in enumerate(cap[1]):
+            t = ctimes[k] if ctimes else None
+            if t is not None and t - now(scene) > 1 / 30:
+                scene.wait(t - now(scene))
+            scene.play(FadeIn(ln, shift=UP * 0.15), run_time=0.4)
     # the lit stop stays for the whole spoken line, and at least MIN_HOLD_SEC
     scene.pad_to(max(float(duration or 0), (lit_at or 0) + MIN_HOLD_SEC - SCENE_GAP_SEC) if (duration or lit_at) else None)
 
@@ -1661,4 +1727,45 @@ def app_cta(scene, image: str, title: str = "Learn it free on PayWise India", ur
     scene.play(FadeIn(frame, shift=UP * 0.3), FadeIn(shot, shift=UP * 0.3), run_time=0.6)
     scene.play(FadeIn(u, shift=UP * 0.2), run_time=0.4)
     scene.play(FadeIn(n, shift=UP * 0.2), Indicate(u, color=TEAL, scale_factor=1.06), run_time=0.6)
+    scene.pad_to(duration)
+
+
+def part_bar(scene, parts: list, lit: int, title: str | None = None, duration: float | None = None):
+    """One bar split into equal parts, with no amounts (for an idea, not a sum): parts=[(name, line, colour)].
+    lit = the part number (from 1) being spoken: it is filled in its colour and its words show under the bar.
+    Earlier parts stay, dimmed, with their words; later parts are an empty outline with no words yet."""
+    h = _heading(scene, title)
+    n = len(parts)
+    gap = 0.12
+    seg_w = (CONTENT_W - gap * (n - 1)) / n
+    bar = VGroup()
+    for i, (_, _, col) in enumerate(parts, 1):
+        state = "done" if i < lit else ("now" if i == lit else "next")
+        seg = RoundedRectangle(corner_radius=0.18, width=seg_w, height=1.2, stroke_color=col if state != "next" else BORDER,
+                               stroke_width=5, fill_color=col if state != "next" else BG,
+                               fill_opacity={"done": 0.3, "now": 1.0, "next": 0.0}[state])
+        bar.add(seg)
+    bar.arrange(RIGHT, buff=gap)
+    rows = VGroup()
+    for i, (name, line, col) in enumerate(parts[:lit], 1):
+        sw = RoundedRectangle(corner_radius=0.06, width=0.4, height=0.4, fill_color=col, fill_opacity=1, stroke_width=0)
+        room = CONTENT_W - 0.4 - 0.35
+        nm = txt(_wrap_to(name, room, BODY_SIZE, ULTRABOLD), size=BODY_SIZE, color=col, weight=ULTRABOLD, line_spacing=0.9)
+        words_ = VGroup(nm)
+        if line:
+            words_.add(txt(_wrap_to(line, room, BODY_SIZE, MEDIUM), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9))
+        words_.arrange(DOWN, buff=0.15, aligned_edge=LEFT)
+        row = VGroup(sw, words_).arrange(RIGHT, buff=0.35, aligned_edge=UP)
+        sw.shift(DOWN * 0.1)
+        if i < lit:
+            row.set_opacity(0.5)
+        rows.add(row)
+    rows.arrange(DOWN, buff=0.5, aligned_edge=LEFT)
+    whole = VGroup(bar, rows).arrange(DOWN, buff=0.7)
+    rows.align_to(bar, LEFT)
+    _place(whole, h)
+    old = [bar[i] for i in range(lit - 1)] + [rows[i] for i in range(lit - 1)]
+    scene.add(*old, *[bar[i] for i in range(lit, n)])
+    mark_hold(scene, f"part {lit}")
+    scene.play(FadeIn(bar[lit - 1], scale=0.95), FadeIn(rows[lit - 1], shift=RIGHT * 0.2), run_time=0.6)
     scene.pad_to(duration)

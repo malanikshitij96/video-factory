@@ -16,7 +16,7 @@ comparison_table, equation, waterfall, waterfall_rows, fan_out, cover_card, app_
 arguments. A scene may carry "tag": {"text": ..., "kind": "warn" | "ok"}, an amber warning or green tick label at the top
 right that says which block of the video the screen is in. A formula's "cues" (one narration word per step) make
 each step appear as the voice says that word. A content key named "image" is a file inside the video folder (e.g. assets/paywise-home.png).
-Colour names are brand names: TEAL, AMBER, CORAL, INDIGO, GREEN, TEXT, MUTED.
+Colour names are brand names: TEAL, AMBER, CORAL, INDIGO, GREEN, VIOLET, TEXT, MUTED.
 
 Usage:
   python pipeline/scenes_build.py videos/003-slug
@@ -31,14 +31,15 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 from pipeline.common import load_storyboard, log, rel, scene_class_name, video_dir
 
-COLOURS = {"TEAL", "AMBER", "CORAL", "INDIGO", "GREEN", "TEXT", "MUTED"}
+COLOURS = {"TEAL", "AMBER", "CORAL", "INDIGO", "GREEN", "VIOLET", "TEXT", "MUTED"}
 TEMPLATES = {
     "title_card": ("title_card", ["title", "subtitle", "accent", "t2c", "note", "subtitle_t2c"]),
     "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c", "note"]),
     "big_number": ("big_number", ["value", "label", "caption", "start", "color"]),
     "old_vs_new": ("old_vs_new", ["old", "new", "old_label", "new_label", "hold"]),
     "formula": ("formula_build", ["steps", "highlight_last", "t2c", "note", "title", "cues", "first_note"]),
-    "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color", "note"]),
+    "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color", "note",
+                                  "reveal", "side"]),
     "bar_chart": ("bar_chart", ["labels", "values", "title", "colors", "max_height"]),
     "outro": ("outro", []),
 }
@@ -101,7 +102,7 @@ def scene_source(scene: dict) -> str:
             for k, v in content.items() if k != "unit"]
     if t == "bar_chart" and content.get("unit") == "lakh":
         args.append("fmt=lakh")
-    if "cues" in content or "cue" in content:
+    if any(k == "cue" or k == "cues" or k.endswith("_cue") or k.endswith("_cues") for k in content):
         args.append(f"words=W[{scene['id']!r}]")
     args.append(f"duration=D[{scene['id']!r}]")
     tag = scene.get("tag")
