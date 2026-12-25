@@ -71,7 +71,7 @@ def main() -> None:
     vd = Path("/tmp/stock-voice")
     vd.mkdir(exist_ok=True)
     (vd / "settings.json").write_text(json.dumps(
-        {"primary": {"seed": 11, "temperature": 0.8, "exaggeration": 0.5, "cfg_weight": 0.5}}), encoding="utf-8")
+        {"primary": dict(seed=11, temperature=0.8, exaggeration=0.5, cfg_weight=0.5)}), encoding="utf-8")  # stock defaults
     subprocess.run([sys.executable, "pipeline/voice_clone.py", str(vdir), "--voice-dir", str(vd), "--tries", "2"],
                    cwd=ROOT, check=True)
 
