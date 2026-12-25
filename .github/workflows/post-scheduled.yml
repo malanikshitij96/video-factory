@@ -1,10 +1,16 @@
-# Runs every hour, at about 5 past in India time. Inside 8 AM to 11 PM India time, and when at least 2 hours
+# Started every hour by the hourly status check (check-status.yml), right after it finishes, and by GitHub's own
+# timer as a backup (GitHub skips many timer runs). Runs at about half past in India time. Inside 8 AM to 11 PM India time, and when at least 2 hours
 # have passed since the last post, the oldest built video not yet posted goes to YouTube and Instagram.
 # If nothing is ready, nothing happens. Plain code on GitHub's free runners: no AI is used.
 # GitHub's clock is UTC (India minus 5:30) and it can start a scheduled run a few minutes late.
 name: Post next video
 on:
   workflow_dispatch:
+    inputs:
+      dry:
+        description: "Test run: report what would be posted, post nothing"
+        type: boolean
+        default: false
   schedule:
     - cron: "35 * * * *"    # every hour at :35 UTC = :05 India time
 permissions:
@@ -38,4 +44,4 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q requests
-      - run: python -m factory.run post-next
+      - run: python -m factory.run post-next ${{ inputs.dry && '--dry' || '' }}

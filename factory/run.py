@@ -326,21 +326,70 @@ def post_instagram() -> None:
 
 
 # ----------------------------------------------------------------------------- scheduled posting
-POST_WINDOW_IST = (8, 23)    # hourly checks from 8:05 AM to 11:05 PM India time may post
+POST_WINDOW_IST = (8, 23)    # a post may start from 8 AM up to (not after) 11 PM India time
 POST_GAP_HOURS = 2           # at least this long between two posts
+POST_TEXT_FIELDS = ("youtube_title", "youtube_description", "tags", "instagram_caption")
 
 
-def post_next() -> None:
+def post_text_fingerprint(meta: dict) -> str:
+    """A short fingerprint of the exact post text (YouTube title, description, tags, Instagram caption).
+    It is saved with the owner's yes, so the scheduler can tell if the text changed after he approved it."""
+    import hashlib
+    text = json.dumps({k: meta.get(k) for k in POST_TEXT_FIELDS}, ensure_ascii=False, sort_keys=True)
+    return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
+
+
+def approval_problem(meta: dict) -> str | None:
+    """Why a video may not be posted yet, or None when the owner's yes covers exactly this text."""
+    if meta.get("auto_post") is False:
+        return "left for the owner to post"
+    if meta.get("approved_to_post") is not True:
+        return "not approved to post yet"
+    if not meta.get("approved_text"):
+        return "approved, but the yes isn't tied to its post text; approve it again"
+    if meta["approved_text"] != post_text_fingerprint(meta):
+        return "the post text changed after the owner's yes; approve it again"
+    missing = [k for k in ("youtube_title", "youtube_description", "instagram_caption") if not meta.get(k)]
+    if missing:
+        return "post text missing: " + ", ".join(missing)
+    return None
+
+
+def approve(vid: str, by: str) -> None:
+    """Records the owner's yes to posting one video with the post text in its publish.json, as it stands now.
+    Run on a copy of the private content branch, then commit and push that file. Prints the text approved."""
+    path = content_dir() / "videos" / vid / "publish.json"
+    if not path.exists():
+        raise SystemExit(f"No publish.json for video {vid}")
+    meta = json.loads(path.read_text(encoding="utf-8"))
+    missing = [k for k in ("youtube_title", "youtube_description", "instagram_caption") if not meta.get(k)]
+    if missing:
+        raise SystemExit("Can't approve: post text missing: " + ", ".join(missing))
+    meta.update(approved_to_post=True, approved_text=post_text_fingerprint(meta),
+                approved_at=dt.datetime.now(IST).isoformat(timespec="minutes"), approved_by=by)
+    path.write_text(json.dumps(meta, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    say(f"Video {vid} approved to post ({meta['approved_text']}) with this text:")
+    for k in POST_TEXT_FIELDS:
+        say(f"--- {k}\n{meta.get(k)}")
+
+
+def post_next(dry: bool = False) -> None:
     """Runs every hour. Inside the posting window, and when at least two hours have passed since the last post,
     the oldest built video not yet posted goes to YouTube and Instagram, then to Posted. A video counts as
     ready only once it is built and the owner has said yes to posting it ("approved_to_post": true in its
 publish.json, set after his yes in chat). If none is ready, nothing happens.
-    A video whose publish.json says "auto_post": false is left for the owner. Plain code: no AI is used."""
+    A video whose publish.json says "auto_post": false is left for the owner. The yes is tied to the exact post
+    text ("approved_text"): if the text changed after it, the video waits for a new yes.
+    With dry=True nothing is posted or moved: it only reports what the next real run would do.
+    Plain code: no AI is used."""
     from factory import instagram_api as ig
     now = dt.datetime.now(IST)
-    if not (POST_WINDOW_IST[0] <= now.hour <= POST_WINDOW_IST[1]):
-        say(f"Outside the posting window ({now:%H:%M} India time); nothing to do")
-        return
+    blocked = None
+    if not (POST_WINDOW_IST[0] <= now.hour < POST_WINDOW_IST[1]):
+        blocked = f"Outside the posting window ({now:%H:%M} India time); nothing to do"
+        if not dry:
+            say(blocked)
+            return
     f = factory_folders()
     last_file = g.drive_find("last-post.json", f["root"])
     if last_file:
@@ -348,8 +397,13 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         last = json.loads(g.drive_download(last_file["id"], LOGS / "last-post.json").read_text(encoding="utf-8"))
         gap = now - dt.datetime.fromisoformat(last["at"])
         if gap < dt.timedelta(hours=POST_GAP_HOURS, minutes=-10):   # 10 minutes' slack for GitHub's late starts
-            say(f"Last post was {gap.total_seconds() / 3600:.1f} h ago; waiting for the {POST_GAP_HOURS} h gap")
-            return
+            blocked = blocked or f"Last post was {gap.total_seconds() / 3600:.1f} h ago; waiting for the {POST_GAP_HOURS} h gap"
+            if not dry:
+                say(blocked)
+                return
+    if dry:
+        say("TEST RUN: nothing will be posted or moved")
+        say(blocked or "Posting is allowed in this slot")
     for item in g.drive_list(f["ready"]):
         if item["mimeType"] != g.FOLDER:
             continue
@@ -361,11 +415,17 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         if not meta_path.exists():
             continue
         meta = json.loads(meta_path.read_text(encoding="utf-8"))
-        if meta.get("auto_post") is False or meta.get("approved_to_post") is not True:
-            continue   # only videos the owner said yes to posting (publish.json "approved_to_post": true)
+        problem = approval_problem(meta)
+        if problem:
+            say(f"Video {vid} in Ready: {problem}")
+            continue   # only videos the owner said yes to, with the exact text he saw
         yt_done = bool(state.get("youtube_id"))
         ig_done = bool(state.get("instagram_id")) or bool(meta.get("instagram_posted_by_hand"))
         if yt_done and ig_done:
+            continue
+        if dry:
+            say(f"Video {vid} would be posted next" + ("" if not blocked else " once the slot allows"))
+            say(f"  YouTube title: {meta['youtube_title']}")
             continue
         say(f"Posting video {vid}")
         if yt_done:
@@ -418,7 +478,10 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         g.drive_upload(LOGS / "last-post.json", f["root"], "last-post.json", "application/json")
         say("  moved to Posted")
         return
-    say("Nothing ready to post in this slot")
+    if not dry:
+        say("Nothing ready to post in this slot")
+    else:
+        say("Test run finished")
 
 
 def main() -> None:
@@ -433,7 +496,10 @@ def main() -> None:
     sub.add_parser("post-instagram")
     sub.add_parser("refresh-instagram-token")
     sub.add_parser("check-instagram")
-    sub.add_parser("post-next")
+    sub.add_parser("post-next").add_argument("--dry", action="store_true", help="report only; post nothing")
+    ap_ = sub.add_parser("approve")
+    ap_.add_argument("video")
+    ap_.add_argument("--by", default="owner, in chat")
     r = sub.add_parser("record-status")
     r.add_argument("video")
     r.add_argument("step", choices=tracker.STEPS)
@@ -455,7 +521,9 @@ def main() -> None:
         elif a.cmd == "post-instagram":
             post_instagram()
         elif a.cmd == "post-next":
-            post_next()
+            post_next(a.dry)
+        elif a.cmd == "approve":
+            approve(a.video, a.by)
         elif a.cmd == "check-instagram":
             from factory import instagram_api as ig
             say(f"Instagram: {ig.check()}")

@@ -52,3 +52,17 @@ jobs:
           git push -q -f "https://x-access-token:${WRITE_TOKEN}@github.com/${PRIVATE_REPO}.git" status 2>/dev/null \
             || { echo "Status not saved: STATUS_TOKEN can't write to the private repository"; exit 1; }
           echo "status saved"
+
+  # Then start the scheduler, so posting runs every hour without an outside timer. It waits for this check to
+  # finish (same "posting" group). The scheduler itself decides whether anything may post now.
+  start-scheduler:
+    needs: check
+    if: ${{ always() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      actions: write
+    steps:
+      - env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/${{ github.repository }}/actions/workflows/post-scheduled.yml/dispatches" -f ref=main && echo "scheduler started"
