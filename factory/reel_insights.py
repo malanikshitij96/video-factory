@@ -207,7 +207,7 @@ def factory_videos(errors: list) -> list[dict]:
         v = {"video": d.name, "module": sb.get("module"), "title": sb.get("title"), "cover_line": sb.get("cover_title"),
              "first_spoken_line": first, "screens": len(sb.get("scenes", [])), "spoken_words": words,
              "music": Path(music).stem if music and music != "rotate" else music or None,
-             "music_theme": Path(music).parent.name if "/" in music else None,
+             "music_theme": Path(music).parent.name if music.count("/") > 2 else None,
              "instagram_caption": pub.get("instagram_caption", ""), "length_sec": None, "instagram_id": None}
         if folders:
             for key in ("ready", "posted"):
@@ -234,6 +234,8 @@ def main() -> None:
     now = dt.datetime.now(IST)
 
     user = ig.user_id()
+    perms, _ = get("me/permissions")
+    granted = sorted(p["permission"] for p in (perms or {}).get("data", []) if p.get("status") == "granted")
     acct, err = get(user, fields="username,followers_count,follows_count,media_count")
     if err:
         errors.append(f"account details: {err}")
@@ -263,6 +265,7 @@ def main() -> None:
             "length_sec": length, "posted_ist": posted.strftime("%Y-%m-%d %H:%M"), "weekday": posted.strftime("%a"),
             "days_live": round((now - posted).total_seconds() / 86400, 1),
             "instagram_id": m["id"], "link": m.get("permalink"), "caption": m.get("caption", ""),
+            "like_count": m.get("like_count"), "comments_count": m.get("comments_count"),
             **ins,
         }
         if avg_ms is not None and length:
@@ -286,6 +289,7 @@ def main() -> None:
         "note": "Read only. Meta's numbers can lag up to 48 hours; 'reach' and 'reels_skip_rate' are Meta's estimates. "
                 "Watch time is in milliseconds. reels_skip_rate is the share of views that left within 3 seconds. "
                 "Meta gives no follower / non-follower split for a single Reel: see daily views_by_follower_type.",
+        "token_permissions": granted or "could not be read",
         "account": {k: (acct or {}).get(k) for k in ("username", "followers_count", "follows_count", "media_count")},
         "reels": rows,
         "daily": days,
@@ -296,7 +300,7 @@ def main() -> None:
     }
     (out_dir / "insights.json").write_text(json.dumps(data, indent=1, ensure_ascii=False), encoding="utf-8")
 
-    cols = ["module", "title", "posted_ist", "weekday", "days_live", "length_sec", "views", "reach", "views_per_person",
+    cols = ["module", "title", "posted_ist", "weekday", "days_live", "length_sec", "like_count", "comments_count", "views", "reach", "views_per_person",
             "avg_watch_sec", "watched_share_of_length", "reels_skip_rate", "likes", "comments", "shares", "saved",
             "reposts", "total_interactions", "shares_per_1000_views", "saved_per_1000_views", "music", "cover_line",
             "first_spoken_line", "link"]
@@ -308,6 +312,9 @@ def main() -> None:
     # Public log: counts and metric names only, never numbers, titles or captions.
     print(f"{len(rows)} Reels read, {len(days)} days of account numbers, "
           f"{sum(1 for x in aud.values() for y in x.values() if y)} audience splits available.")
+    print("Token permissions: " + (", ".join(granted) if granted else "could not be read"))
+    if rows and all(r.get("views") is None and r.get("reach") is None for r in rows):
+        print("No Reel numbers: Meta refused them. The Instagram token needs the instagram_manage_insights permission.")
     refused = sorted({u['what'].split(' by ')[0] for u in unavailable})
     if refused:
         print("Not given by Meta: " + ", ".join(refused))
