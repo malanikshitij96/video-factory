@@ -1,0 +1,57 @@
+# Once a day: reads the numbers Instagram keeps for every Reel (views, reach, watch time, skip rate, shares, saves...),
+# the account's daily follower / non-follower split and, from 100 followers, its audience. Saves them only to the
+# owner's PRIVATE content repository, branch "insights" (latest copy plus one dated copy per day). Never this public
+# one. Read only: nothing is posted, edited or deleted anywhere. The public log shows only counts. Plain code: no AI.
+name: Reel insights (daily)
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "47 1 * * *"     # 07:17 India time. A missed day loses nothing: each run reads lifetime numbers and 30 days back
+permissions:
+  contents: read
+jobs:
+  insights:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CONTENT_DIR: ${{ github.workspace }}/private/content
+      GOOGLE_CLIENT_ID: ${{ secrets.GOOGLE_CLIENT_ID }}
+      GOOGLE_CLIENT_SECRET: ${{ secrets.GOOGLE_CLIENT_SECRET }}
+      GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
+      IG_USER_ID: ${{ secrets.IG_USER_ID }}
+      IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/checkout@v4
+        with:
+          repository: ${{ vars.CONTENT_REPO }}
+          token: ${{ secrets.CONTENT_TOKEN }}
+          path: private
+          ref: ${{ vars.CONTENT_BRANCH || 'factory-content' }}
+          sparse-checkout: content/videos
+      - uses: actions/setup-python@v5
+        with: {python-version: "3.12"}
+      - run: pip install -q requests
+      - run: python -m factory.reel_insights --out "$RUNNER_TEMP/insights"
+      - name: Save on the private repository's insights branch
+        env:
+          WRITE_TOKEN: ${{ secrets.STATUS_TOKEN }}
+          PRIVATE_REPO: ${{ vars.CONTENT_REPO }}
+        run: |
+          [ -n "$WRITE_TOKEN" ] || { echo "No STATUS_TOKEN secret: insights not saved"; exit 1; }
+          url="https://x-access-token:${WRITE_TOKEN}@github.com/${PRIVATE_REPO}.git"
+          cd "$RUNNER_TEMP"
+          if git clone -q --depth 1 -b insights "$url" store 2>/dev/null; then :; else
+            mkdir store && cd store && git init -q -b insights && cd ..
+          fi
+          cd store
+          day=$(TZ=Asia/Kolkata date +%F)
+          mkdir -p history
+          cp "$RUNNER_TEMP/insights/insights.json" insights.json
+          cp "$RUNNER_TEMP/insights/reels.csv" reels.csv
+          cp "$RUNNER_TEMP/insights/insights.json" "history/$day.json"
+          git add -A
+          git -c user.name="video-factory" -c user.email="video-factory@users.noreply.github.com" commit -q -m "Reel insights $day" || { echo "no change"; exit 0; }
+          git push -q "$url" insights 2>/dev/null \
+            || { echo "Insights not saved: STATUS_TOKEN can't write to the private repository"; exit 1; }
+          echo "insights saved"
