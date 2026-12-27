@@ -4,7 +4,7 @@ comes from the private content repository or Drive and goes back to Drive; GitHu
 shows only the video number, step names and timings.
 
   python -m factory.run build 003                         build the video, save it to Drive/Ready/<id>
-  python -m factory.run publish-youtube 003                     after the owner approves: private upload + captions
+  python -m factory.run publish-youtube 003                     after the owner approves: public upload + captions
   python -m factory.run post-instagram                    post the next approved video as a Reel
   python -m factory.run refresh-instagram-token           print nothing; save a fresh token as a secret
 
@@ -288,10 +288,17 @@ def publish_youtube(vid: str) -> None:
     state.update(status="approved", youtube_id=yid, youtube_publish_at=when,
                  approved=dt.datetime.now(IST).isoformat(timespec="minutes"))
     write_state(folder, state)
-    say(f"  uploaded as private, {cap}; publish time {'set' if when else 'not set: tap Public in YouTube Studio'}")
-    tracker.record(vid, "youtube", "private",
-                   f"goes public {dt.datetime.fromisoformat(when.replace('Z', '+00:00')).astimezone(IST):%d %b %H:%M}"
-                   if when else "uploaded as private; tap Public in YouTube Studio", say=say)
+    seen_as = youtube_privacy(yid)
+    say(f"  uploaded, {cap}; YouTube shows it as {seen_as or 'unknown'}"
+        + (f"; goes public at the set time" if when else ""))
+    if when:
+        tracker.record(vid, "youtube", "private",
+                       f"goes public {dt.datetime.fromisoformat(when.replace('Z', '+00:00')).astimezone(IST):%d %b %H:%M}", say=say)
+    elif seen_as == "public":
+        tracker.record(vid, "youtube", "done", "public", say=say)
+    else:
+        tracker.record(vid, "youtube", "private",
+                       f"asked for public, YouTube shows {seen_as or 'unknown'}; tap Public in YouTube Studio", say=say)
 
 
 # ----------------------------------------------------------------------------- Instagram
@@ -329,6 +336,21 @@ def post_instagram() -> None:
 POST_WINDOW_IST = (8, 23)    # a post may start from 8 AM up to (not after) 11 PM India time
 POST_GAP_HOURS = 2           # at least this long between two posts
 POST_TEXT_FIELDS = ("youtube_title", "youtube_description", "tags", "instagram_caption")
+
+
+def youtube_privacy(video_id: str) -> str | None:
+    """What YouTube itself shows for an upload: public, private or unlisted. The sign-in may not be allowed to
+    read it (upload-only), so YouTube's public embed check is the fallback: if viewers can see it, it is public.
+    Right after upload YouTube may still be processing it; the hourly status check looks again later."""
+    try:
+        return g.youtube_status(video_id).get("privacyStatus")
+    except Exception:
+        pass
+    try:
+        from factory.check_posts import visible_on_youtube
+        return "public" if visible_on_youtube(video_id) else "not visible yet (still processing, or kept private)"
+    except Exception:
+        return None
 
 
 def post_text_fingerprint(meta: dict) -> str:
@@ -444,8 +466,14 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
                 raise
             state.update(youtube_id=yid, youtube_uploaded=dt.datetime.now(IST).isoformat(timespec="minutes"))
             write_state(item["id"], state)
-            say("  YouTube: uploaded")
-            tracker.record(vid, "youtube", "private", "uploaded as private; tap Public in YouTube Studio", say=say)
+            seen_as = youtube_privacy(yid)
+            if seen_as == "public":
+                say("  YouTube: uploaded, public")
+                tracker.record(vid, "youtube", "done", "public", say=say)
+            else:
+                say(f"  YouTube: uploaded, but YouTube shows it as {seen_as or 'unknown'}")
+                tracker.record(vid, "youtube", "private",
+                               f"asked for public, YouTube shows {seen_as or 'unknown'}; tap Public in YouTube Studio", say=say)
         if not ig_done:
             try:
                 try:

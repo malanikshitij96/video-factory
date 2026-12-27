@@ -149,9 +149,12 @@ def drive_share_link_off(file_id: str, permission_id: str) -> None:
 # ----------------------------------------------------------------------------- YouTube
 def youtube_upload(video: Path, title: str, description: str, tags: list[str], publish_at: str | None,
                    synthetic: bool = True, category: str = "27") -> str:
-    """Upload as private. With publish_at (ISO time, e.g. 2026-12-24T12:53:00Z) YouTube makes it
-    public at that time, if Google allows it for this project. Category 27 = Education."""
-    status = {"privacyStatus": "private", "selfDeclaredMadeForKids": False, "containsSyntheticMedia": synthetic}
+    """Upload as public (the owner's rule, 27 Dec 2026: posting happens only after his yes, so no private step).
+    With publish_at (ISO time, e.g. 2026-12-24T12:53:00Z) it goes up private and YouTube makes it public at that
+    time. YouTube may still keep an upload private for an app it hasn't reviewed: check with youtube_status.
+    Category 27 = Education."""
+    status = {"privacyStatus": "private" if publish_at else "public", "selfDeclaredMadeForKids": False,
+              "containsSyntheticMedia": synthetic}
     if publish_at:
         status["publishAt"] = publish_at
     meta = {"snippet": {"title": title[:100], "description": description[:5000], "tags": tags[:30],
