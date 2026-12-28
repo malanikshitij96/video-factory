@@ -40,7 +40,7 @@ REEL_METRICS = ["views", "reach", "likes", "comments", "shares", "saved", "repos
 FACEBOOK_METRICS = ["facebook_views", "crossposted_views"]     # Meta errors on these unless shared to Facebook
 DAY_TOTALS = ["accounts_engaged", "total_interactions", "likes", "comments", "shares", "saves", "replies",
               "reposts", "profile_links_taps", "follows_and_unfollows"]
-DAY_SPLITS = [("views", "follower_type"), ("views", "media_product_type"),
+DAY_SPLITS = [("views", "follow_type"), ("views", "media_product_type"),
               ("reach", "follow_type"), ("reach", "media_product_type")]
 DEMOGRAPHICS = ["follower_demographics", "engaged_audience_demographics"]
 DEMO_SPLITS = ["age", "gender", "city", "country"]
@@ -288,7 +288,7 @@ def main() -> None:
         "checked_at_ist": now.strftime("%Y-%m-%d %H:%M"),
         "note": "Read only. Meta's numbers can lag up to 48 hours; 'reach' and 'reels_skip_rate' are Meta's estimates. "
                 "Watch time is in milliseconds. reels_skip_rate is the share of views that left within 3 seconds. "
-                "Meta gives no follower / non-follower split for a single Reel: see daily views_by_follower_type.",
+                "Meta gives no follower / non-follower split for a single Reel: see daily views_by_follow_type.",
         "token_permissions": granted or "could not be read",
         "account": {k: (acct or {}).get(k) for k in ("username", "followers_count", "follows_count", "media_count")},
         "reels": rows,
