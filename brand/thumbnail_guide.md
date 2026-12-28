@@ -1,5 +1,8 @@
 # Thumbnail (cover) guide
 
+> From 28 December 2026, upcoming videos open on the hook question at full size from the first frame, with no cover
+> flash (see README, "Build targets for upcoming videos"). This guide covers recorded talking-head videos such as video 003.
+
 Learned from video 003 (29 Nov 2026). The owner rejected two covers built by `pipeline/cover.py` and made a
 better one with an AI image tool from our cover as the starting point. What made it better, and how we work now.
 

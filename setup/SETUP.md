@@ -44,7 +44,7 @@ Google account it has no Drive storage of its own.)
    `GOOGLE_CLIENT_ID`, `GOOGLE_CLIENT_SECRET`, `GOOGLE_REFRESH_TOKEN`.
 
 The factory makes a **Video Factory** folder in your Drive, with **Ready**, **Posted** and **Voice**
-inside. Captions are burned into every video. A separate caption file on YouTube would need a wider
+inside. Videos carry no burned-in captions (script rule 11). A separate caption file on YouTube would need a wider
 "manage your YouTube account" permission, so it's left out.
 If the factory ever says the Google sign-in failed (for example after you change your Google
 password), run step 6 again and replace `GOOGLE_REFRESH_TOKEN`.

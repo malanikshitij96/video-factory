@@ -1,7 +1,7 @@
 # Video Factory
 
 Turns an approved storyboard into a finished vertical explainer video, with no one at the keyboard:
-a cloned voice, animated brand scenes, burned-in captions and music, built on free GitHub machines.
+a cloned voice, animated brand scenes and music (no burned-in captions), built on free GitHub machines.
 Finished videos go to Google Drive, then to YouTube (private upload with captions and a publish
 time) and Instagram (a Reel posted by a daily timer).
 
