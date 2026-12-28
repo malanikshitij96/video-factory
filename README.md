@@ -17,3 +17,16 @@ step names and timings.
 Everything used is free: GitHub Actions on public repositories, Google Drive and the YouTube Data
 API, Meta's Instagram API with Instagram Login, and open-source tools (Manim, Chatterbox,
 faster-whisper, FFmpeg). Fonts: Plus Jakarta Sans (SIL Open Font License).
+
+## Build targets for upcoming videos (28 December 2026)
+
+Instructions for the next videos built; videos already posted stay as they are. These are targets for
+the build, not yet code: the scene templates and code are unchanged until the screen changes are approved.
+
+- **Length:** 45 to 60 seconds per video (about 150 spoken words), replacing the earlier "under 2 minutes".
+- **First frame:** the hook question at full size from the very first frame. No cover flash (the 0.3 to
+  0.5 second title cover is dropped for upcoming videos).
+- **Movement:** a new screen or a visible movement on screen every 2 to 3 seconds; no screen sits still longer.
+
+The script rules that go with these targets are in the private content repository's
+`content/SCRIPT-RULES.md`.
