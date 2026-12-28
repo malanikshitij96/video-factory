@@ -202,13 +202,15 @@ def title_card(scene, title: str, subtitle: str | None = None, duration: float |
     scene.pad_to(duration)
 
 
-def bullet_list(scene, heading: str | None, items: list[str], duration: float | None = None,
+def bullet_list(scene, heading: str | None, items: list, duration: float | None = None,
                 marker_color: str = TEAL, t2c: dict | None = None, note: str | None = None):
-    """Up to four short points that appear one after another."""
+    """Up to four short points that appear one after another. An item may be [text, kind] (see _item_text)."""
     rows = VGroup()
     for item in items:
         dot = Dot(radius=0.12, color=marker_color)
-        label = txt(wrap(item, 20), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9)
+        # an item may be [text, kind]: 'warn' (amber, warning sign), 'ok' (green, tick) or 'key' (amber words)
+        label = (_item_text(item, CONTENT_W - 0.6) if not isinstance(item, str) else
+                 txt(wrap(item, 20), size=BODY_SIZE, weight=SEMIBOLD, t2c=t2c or {}, line_spacing=0.9))
         row = VGroup(dot, label).arrange(RIGHT, buff=0.35, aligned_edge=UP)
         dot.shift(DOWN * 0.12)
         rows.add(row)
@@ -1528,10 +1530,15 @@ def market_levels(scene, levels: list, line_label: str = "Market rate", tag: str
 
 
 def wrap_table(scene, headers: list, rows: list, title: str | None = None, duration: float | None = None,
-               widths: list | None = None, size: int = NOTE_SIZE):
+               widths: list | None = None, size: int = NOTE_SIZE, hide: list | None = None, fill: list | None = None,
+               cues: list | None = None, words: list | None = None, instant: bool = False):
     """A table whose cells wrap inside their columns (for words, not figures), at the note size so three columns
     fit a phone screen. The first column holds the row names in bold.
-    size=BODY_SIZE for a short table whose cells hold a word or two, read from a distance."""
+    size=BODY_SIZE for a short table whose cells hold a word or two, read from a distance.
+    To build one table over several screens: give every screen the full rows (so the layout never changes) and
+    hide = [[row, col], ...] cells left empty on this screen (row from 1, col from 0); fill = cells that start empty
+    and appear in order, each when the voice says its cue word (cues: one per cell; None = straight after the one
+    before). instant: the table is already on screen when the scene starts (a later screen of the same table)."""
     h = _heading(scene, title)
     n = len(headers)
     cells = [list(headers)] + [list(r) for r in rows]
@@ -1567,7 +1574,26 @@ def wrap_table(scene, headers: list, rows: list, title: str | None = None, durat
         y -= row_h
     _place(g, h)
     g.set_x(0)
-    scene.play(LaggedStart(*[FadeIn(c) for c in g], lag_ratio=0.03), run_time=1.0)
+    cell = lambda rc: g[rc[0] * n + rc[1]][1]
+    later = [cell(rc) for rc in (hide or [])] + [cell(rc) for rc in (fill or [])]
+    for t in later:
+        t.set_opacity(0)
+    if instant:
+        if h is not None:
+            scene.add(h)
+        scene.add(g)
+    else:
+        scene.play(LaggedStart(*[FadeIn(c) for c in g], lag_ratio=0.03), run_time=1.0)
+    for t in later:
+        t.set_opacity(0)
+    times = _cue_times(cues, words) if cues else None
+    for k, rc in enumerate(fill or []):
+        t = times[k] if times else None
+        if t is not None and t - now(scene) > 1 / 30:
+            scene.wait(t - now(scene))
+        m = cell(rc)
+        m.set_opacity(1)
+        scene.play(FadeIn(m, shift=RIGHT * 0.2), run_time=0.45)
     scene.pad_to(duration)
 
 
@@ -1716,7 +1742,8 @@ def route_map(scene, stops: list, current: int, title: str | None = None, durati
                 scene.wait(t - now(scene))
             scene.play(FadeIn(ln, shift=UP * 0.15), run_time=0.4)
     # the lit stop stays for the whole spoken line, and at least MIN_HOLD_SEC
-    scene.pad_to(max(float(duration or 0), (lit_at or 0) + MIN_HOLD_SEC - SCENE_GAP_SEC) if (duration or lit_at) else None)
+    scene.pad_to(max(float(duration or 0), (lit_at or 0) + MIN_HOLD_SEC - SCENE_GAP_SEC)
+                 if (duration or lit_at is not None) else None)   # a silent first stop holds too
 
 
 def cover_card(scene, title: str, duration: float | None = 0.3, t2c: dict | None = None, accent: str = AMBER):
