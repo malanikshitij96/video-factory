@@ -1181,10 +1181,11 @@ def timeline(scene, events: list, title: str | None = None, duration: float | No
 
 def steps(scene, items: list, title: str | None = None, duration: float | None = None, color: str = TEAL,
           highlight: int | None = None, highlight_color: str = AMBER, cues: list | None = None,
-          words: list | None = None, size: int | None = None):
+          words: list | None = None, size: int | None = None, compact: bool = False):
     """Numbered steps joined by arrows, top to bottom (up to 5). highlight = a step number (from 1) drawn in
     highlight_color: its number, its words and its card's outline. size: the text size (e.g. 44, body size, for
-    short steps; default the small step size)."""
+    short steps; default the small step size). compact: shorter cards and arrows, so five one-line steps fit
+    under a two-line heading."""
     h = _heading(scene, title)
     boxes = VGroup()
     for i, s in enumerate(items, 1):
@@ -1195,12 +1196,12 @@ def steps(scene, items: list, title: str | None = None, duration: float | None =
                  color=c if i == highlight else TEXT) if size else
              txt(wrap(s, 22), size=SMALL_SIZE + 2, weight=BOLD, line_spacing=0.85, color=c if i == highlight else TEXT))
         row = VGroup(VGroup(num, nt), t).arrange(RIGHT, buff=0.35)
-        b = panel(CONTENT_W, max(1.1, row.height + 0.45), stroke=c if i == highlight else BORDER)
+        b = panel(CONTENT_W, max(0.8, row.height + 0.35) if compact else max(1.1, row.height + 0.45), stroke=c if i == highlight else BORDER)
         if i == highlight:
             b.set_stroke(width=5)
         row.move_to(b).align_to(b, LEFT).shift(RIGHT * 0.3)
         boxes.add(VGroup(b, row))
-    boxes.arrange(DOWN, buff=0.55)
+    boxes.arrange(DOWN, buff=0.33 if compact else 0.55)
     arrows = VGroup(*[Arrow(boxes[i].get_bottom(), boxes[i + 1].get_top(), buff=0.03, color=AMBER, stroke_width=6,
                             max_tip_length_to_length_ratio=0.6) for i in range(len(boxes) - 1)])
     _place(VGroup(boxes, arrows), h)
@@ -1334,13 +1335,18 @@ def key_line(scene, quote: str, source: str, duration: float | None = None, colo
 def question_card(scene, question: str, answer: str | None = None, duration: float | None = None,
                   choices: list | None = None, cue: str | None = None, cues: list | None = None,
                   words: list | None = None, lead: str | None = None, question_cue: str | None = None,
-                  ok_line: str | None = None, ok_cue: str | None = None):
+                  ok_line: str | None = None, ok_cue: str | None = None, instant: bool = False,
+                  lights: list | None = None, then: str | None = None, then_cue: str | None = None):
     """A question to the viewer in a card, then the answer under it. The question already ends with its own
     question mark, so there is no separate big "?" above the card; the card eases in alone.
     choices: in place of one answer, two or three options, each in its own outlined card (for a question the
     viewer answers). cue: the narration word on which the answer appears; cues: one word for each choice.
     lead: a statement above the card, shown first; question_cue: the narration word on which the card appears.
-    ok_line: a green line with a tick under the answer (the better approach), shown when the voice says ok_cue."""
+    ok_line: a green line with a tick under the answer (the better approach), shown when the voice says ok_cue.
+    instant: the card is on screen, full size, from the very first frame (the hook that opens a video).
+    lights: [[phrase, cue], ...] words of the question that turn amber, one phrase at a time, as the voice says
+    each cue word (the phrase lit before goes back to white). then: a white line under the ok line, shown when the
+    voice says then_cue."""
     w = wrap(question, 15)
     lines = w.split("\n")
     if len(lines) <= 2 and (len(lines) == 1 or " " in lines[-1]):
@@ -1364,10 +1370,13 @@ def question_card(scene, question: str, answer: str | None = None, duration: flo
         ic = _icon("ok", 0.6)
         ok = VGroup(ic, ot).arrange(RIGHT, buff=0.3)
         ic.align_to(ot, UP).shift(DOWN * 0.05)
+    th = None
+    if then:
+        th = txt(_wrap_to(then, CONTENT_W, BODY_SIZE, BOLD), size=BODY_SIZE, color=TEXT, weight=BOLD, line_spacing=0.9)
     ld = None
     if lead:
         ld = txt(_wrap_to(lead, CONTENT_W, BODY_SIZE, BOLD), size=BODY_SIZE, color=MUTED, weight=BOLD, line_spacing=0.9)
-    g = VGroup(*([ld] if ld else []), qg, *after, *([ok] if ok else [])).arrange(DOWN, buff=0.4)
+    g = VGroup(*([ld] if ld else []), qg, *after, *([ok] if ok else []), *([th] if th else [])).arrange(DOWN, buff=0.4)
     if ld:
         ld.shift(UP * 0.2)
     g.set_x(0)
@@ -1382,7 +1391,23 @@ def question_card(scene, question: str, answer: str | None = None, duration: flo
     if ld:
         scene.play(FadeIn(ld, shift=UP * 0.2), run_time=0.5)
         wait_for(question_cue)
-    scene.play(FadeIn(qg, shift=UP * 0.25), run_time=0.8, rate_func=smooth)
+    if instant:
+        scene.add(qg)
+    else:
+        scene.play(FadeIn(qg, shift=UP * 0.25), run_time=0.8, rate_func=smooth)
+    if lights:
+        flat = "".join(q.text.split())   # a Text keeps one glyph per character that isn't white space
+        lit = None
+        for phrase, cue_word in lights:
+            key = "".join(phrase.split())
+            i = flat.lower().find(key.lower())
+            if i < 0:
+                raise ValueError(f"question_card: '{phrase}' is not in the question")
+            part = VGroup(*q.submobjects[i:i + len(key)])
+            wait_for(cue_word)
+            anims = [part.animate.set_color(AMBER)] + ([lit.animate.set_color(TEXT)] if lit is not None else [])
+            scene.play(*anims, run_time=0.3)
+            lit = part
     for k, a_ in enumerate(after):
         t = times[k] if times else None
         if t is not None and t - now(scene) > 1 / 30:
@@ -1391,6 +1416,9 @@ def question_card(scene, question: str, answer: str | None = None, duration: flo
     if ok:
         wait_for(ok_cue)
         scene.play(FadeIn(ok, shift=UP * 0.2), run_time=0.5)
+    if th:
+        wait_for(then_cue)
+        scene.play(FadeIn(th, shift=UP * 0.2), run_time=0.5)
     scene.pad_to(duration)
 
 
