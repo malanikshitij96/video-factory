@@ -13,6 +13,7 @@ on:
     types: [build-video]
 permissions:
   contents: read
+  actions: write           # only to refresh the tracker page when the build ends
 concurrency:
   group: build-${{ inputs.video || github.event.client_payload.video }}
 jobs:
@@ -70,3 +71,10 @@ jobs:
           uv pip install -q -p .venv/bin/python -r factory/requirements-render.txt
       - name: Build
         run: .venv/bin/python -m factory.run build "$VIDEO" --voice "$VOICE" $DRAFT
+      - name: Refresh the tracker page (the scheduler is not started from here)
+        if: ${{ always() && !inputs.draft }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api -X POST "repos/${{ github.repository }}/actions/workflows/check-status.yml/dispatches" \
+            -f ref=main -f 'inputs[start_scheduler]=false' && echo "tracker refresh started" || echo "tracker refresh not started"

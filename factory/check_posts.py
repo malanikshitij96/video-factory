@@ -14,6 +14,8 @@ could not be checked are listed under "errors", so nothing is guessed.
 A video posted by hand that is found live on both platforms is also marked as posted in its Drive record and moved
 to Posted, so the scheduler can never post it again.
 
+With --page it also writes the tracker page (factory/status_page.py), which adds each video's title.
+
 status.json holds only video numbers, title numbers, step results, times and Instagram links: no titles, captions,
 YouTube ids or anything else from the private content. Plain code: no AI is used.
 
@@ -73,8 +75,9 @@ def visible_on_youtube(yid: str) -> bool:
     raise RuntimeError(f"YouTube answered {r.status_code}")
 
 
-def main(out: str) -> None:
+def main(out: str, page: str | None = None) -> None:
     errors: list[str] = []
+    titles: dict[str, tuple[str, str]] = {}
     seen = tracker.latest()
     f = factory_folders()
     try:
@@ -151,7 +154,7 @@ def main(out: str) -> None:
         if yid or reel or state.get("instagram_id"):
             mark("sent", at=min((ist(t) for t in posted_at), default=None))
         if meta.get("approved_to_post") is True:
-            mark("approved_to_post", at=seen.get((vid, "approved_to_post"), (None, None))[1])
+            mark("approved_to_post", at=meta.get("approved_at") or seen.get((vid, "approved_to_post"), (None, None))[1])
         elif by_hand and steps["sent"]["result"] == "done":
             mark("approved_to_post", at=seen.get((vid, "approved_to_post"), (None, state.get("approved")))[1])
 
@@ -166,16 +169,32 @@ def main(out: str) -> None:
             except BaseException as e:
                 errors.append(f"{vid} record: could not mark as posted ({str(e)[:80]})")
 
-        videos[vid] = {"title_number": seen.get((vid, "title"), (None,))[0], "steps": steps,
+        # Nothing is built without the owner's approval of the script, so a built video's script counts as approved.
+        if steps["approved"]["result"] != "done" and steps["built"]["result"] == "done":
+            mark("approved")
+
+        module = str(sb.get("module") or "").strip() or seen.get((vid, "title"), (None,))[0]
+        titles[vid] = (module, str(sb.get("title") or "").strip())
+        videos[vid] = {"title_number": module, "steps": steps,
                        "instagram_link": (reel or {}).get("permalink")}
 
     doc = {"checked_at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "time_zone": "India (IST)",
            "steps": STEPS, "videos": videos, "errors": errors}
     Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    if page:  # the tracker page: private repository only, never printed here
+        try:
+            from factory.status_page import build
+            text = build(doc, titles)
+        except Exception as e:  # noqa: BLE001 - a page fault must never stop status.json being saved
+            text = f"# Video Factory tracker\n\nThe page couldn't be built at this check ({type(e).__name__}).\n"
+            print(f"tracker page: not built ({type(e).__name__})")
+        Path(page).write_text(text, encoding="utf-8")
     print(f"{len(videos)} videos checked, {len(errors)} errors")
 
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser()
     ap.add_argument("--out", default="status.json")
-    main(ap.parse_args().out)
+    ap.add_argument("--page", help="also write the tracker page (README.md) here")
+    a = ap.parse_args()
+    main(a.out, a.page)
