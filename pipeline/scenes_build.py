@@ -33,13 +33,13 @@ from pipeline.common import load_storyboard, log, rel, scene_class_name, video_d
 
 COLOURS = {"TEAL", "AMBER", "CORAL", "INDIGO", "GREEN", "VIOLET", "TEXT", "MUTED"}
 TEMPLATES = {
-    "title_card": ("title_card", ["title", "subtitle", "accent", "t2c", "note", "subtitle_t2c"]),
-    "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c", "note"]),
+    "title_card": ("title_card", ["title", "subtitle", "accent", "t2c", "note", "subtitle_t2c", "subtitle_cue"]),
+    "bullets": ("bullet_list", ["heading", "items", "marker_color", "t2c", "note", "cues"]),
     "big_number": ("big_number", ["value", "label", "caption", "start", "color"]),
     "old_vs_new": ("old_vs_new", ["old", "new", "old_label", "new_label", "hold"]),
     "formula": ("formula_build", ["steps", "highlight_last", "t2c", "note", "title", "cues", "first_note"]),
     "two_column": ("two_column", ["left_title", "left_lines", "right_title", "right_lines", "left_color", "right_color", "note",
-                                  "reveal", "side"]),
+                                  "reveal", "side", "title", "cues", "dim"]),
     "bar_chart": ("bar_chart", ["labels", "values", "title", "colors", "max_height"]),
     "outro": ("outro", []),
 }

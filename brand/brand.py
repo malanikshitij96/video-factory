@@ -224,8 +224,10 @@ class BrandScene(Scene):
 
 # ----------------------------------------------------------------------------- templates
 def title_card(scene, title: str, subtitle: str | None = None, duration: float | None = None,
-               accent: str = TEAL, t2c: dict | None = None, note: str | None = None, subtitle_t2c: dict | None = None):
-    """One big statement, an accent underline, optional smaller line under it."""
+               accent: str = TEAL, t2c: dict | None = None, note: str | None = None, subtitle_t2c: dict | None = None,
+               subtitle_cue: str | None = None, words: list | None = None):
+    """One big statement, an accent underline, optional smaller line under it. subtitle_cue: the narration word on
+    which the subtitle appears (it waits until the voice says it); without it the subtitle follows at once."""
     t = txt(wrap(title, 15), size=HEAD_SIZE, weight=ULTRABOLD, t2c=t2c or {}, line_spacing=0.9)
     line = Line(LEFT * 1.2, RIGHT * 1.2, color=accent, stroke_width=8).next_to(t, DOWN, buff=0.5)
     parts = [t, line]
@@ -241,6 +243,9 @@ def title_card(scene, title: str, subtitle: str | None = None, duration: float |
     scene.play(Write(t), run_time=min(1.4, 0.12 * len(title.split()) + 0.6))
     scene.play(Create(line), run_time=0.4)
     if subtitle:
+        t_ = (_cue_times([subtitle_cue], words) or [None])[0] if subtitle_cue else None
+        if t_ is not None and t_ - now(scene) > 1 / 30:
+            scene.wait(t_ - now(scene))
         scene.play(FadeIn(s, shift=UP * 0.2), run_time=0.5)
     if nt:
         scene.play(FadeIn(nt), run_time=0.3)
@@ -248,8 +253,10 @@ def title_card(scene, title: str, subtitle: str | None = None, duration: float |
 
 
 def bullet_list(scene, heading: str | None, items: list, duration: float | None = None,
-                marker_color: str = TEAL, t2c: dict | None = None, note: str | None = None):
-    """Up to four short points that appear one after another. An item may be [text, kind] (see _item_text)."""
+                marker_color: str = TEAL, t2c: dict | None = None, note: str | None = None,
+                cues: list | None = None, words: list | None = None):
+    """Up to four short points that appear one after another. An item may be [text, kind] (see _item_text).
+    cues: one narration word per item; each item appears as the voice says it (otherwise all follow at once)."""
     rows = VGroup()
     for item in items:
         dot = Dot(radius=0.12, color=marker_color)
@@ -269,7 +276,14 @@ def bullet_list(scene, heading: str | None, items: list, duration: float | None 
     body_left(centre_y(group))
     if h:
         scene.play(FadeIn(h, shift=UP * 0.2), run_time=0.5)
-    scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in rows], lag_ratio=0.35), run_time=0.6 + 0.4 * len(items))
+    times = _cue_times(cues, words) if cues else None
+    if times:
+        for r, t_ in zip(rows, times):
+            if t_ is not None and t_ - now(scene) > 1 / 30:
+                scene.wait(t_ - now(scene))
+            scene.play(FadeIn(r, shift=RIGHT * 0.3), run_time=0.45)
+    else:
+        scene.play(LaggedStart(*[FadeIn(r, shift=RIGHT * 0.3) for r in rows], lag_ratio=0.35), run_time=0.6 + 0.4 * len(items))
     if n:
         scene.play(FadeIn(n), run_time=0.4)
     scene.pad_to(duration)
@@ -475,12 +489,15 @@ def _formula_part(scene, steps: list[str], highlight_last: bool = True, t2c: dic
 
 def two_column(scene, left_title: str, left_lines: list[str], right_title: str, right_lines: list[str],
                duration: float | None = None, left_color: str = CORAL, right_color: str = TEAL, note: str | None = None,
-               reveal: str | None = None, side: bool | None = None):
+               reveal: str | None = None, side: bool | None = None, title: str | None = None,
+               cues: list | None = None, words: list | None = None, dim: list | None = None):
     """Two matched cards, e.g. wages vs outside wages. Both cards use the same heading size (one line), the same item
     size and the same height. Side by side when everything fits on half the width; otherwise one above the other at
     full width, so nothing wraps unevenly or shrinks. side=True keeps them side by side, each item wrapped to its card.
     reveal: "left" shows only the left card (the right one stays empty, in its place); "right" shows the left card
-    at once and brings in the right one, so two screens can build one comparison."""
+    at once and brings in the right one, so two screens can build one comparison. title: a heading above the cards.
+    cues: [left cue, right cue], narration words on which each card appears. dim: ["right"] shows that card dimmed
+    (the side the voice sets aside, e.g. "not your job")."""
     half_w = CONTENT_W / 2 - 0.15
     inner = lambda w: w - 0.6
 
@@ -497,19 +514,23 @@ def two_column(scene, left_title: str, left_lines: list[str], right_title: str, 
                    line_spacing=0.9)
         body = VGroup(*[txt(_wrap_to(l, inner(card_w), BODY_SIZE, MEDIUM), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9)
                         for l in lines])
-        body.arrange(DOWN, buff=0.3, aligned_edge=LEFT)
+        if len(body):
+            body.arrange(DOWN, buff=0.3, aligned_edge=LEFT)
         return head, body
 
     lh, lb = card(left_title, left_lines, left_color)
     rh, rb = card(right_title, right_lines, right_color)
     head_h = max(lh.height, rh.height)
-    box_h = 0.45 + head_h + 0.4 + max(lb.height, rb.height) + 0.5
+    body_h = max(lb.height if len(lb) else 0, rb.height if len(rb) else 0)
+    box_h = 0.45 + head_h + (0.4 + body_h if body_h else 0) + 0.5
     cols = VGroup()
     for head, body, color in ((lh, lb, left_color), (rh, rb, right_color)):
         hh = head_h if side else head.height   # one above the other: each card fits its own words
-        box = panel(card_w, box_h if side else 0.45 + hh + 0.4 + body.height + 0.5, stroke=color)
+        bh_ = body.height if len(body) else 0
+        box = panel(card_w, box_h if side else 0.45 + hh + (0.4 + bh_ if bh_ else 0) + 0.5, stroke=color)
         head.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * 0.45, aligned_edge=UL)
-        body.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * (0.85 + hh), aligned_edge=UL)
+        if len(body):
+            body.move_to(box.get_corner(UL) + RIGHT * 0.3 + DOWN * (0.85 + hh), aligned_edge=UL)
         cols.add(VGroup(box, head, body))
     if side:
         cols.arrange(RIGHT, buff=0.3, aligned_edge=UP)
@@ -522,14 +543,30 @@ def two_column(scene, left_title: str, left_lines: list[str], right_title: str, 
         n = txt(wrap(note, 32), size=NOTE_SIZE, color=MUTED, weight=MEDIUM, line_spacing=0.9)
         n.next_to(cols, DOWN, buff=0.5).align_to(cols, LEFT)
         group.add(n)
-    centre_y(group)
+    if title:
+        h = _heading(scene, title)
+        _place(group, h)
+    else:
+        centre_y(group)
+    for k, nm in enumerate(("left", "right")):
+        if dim and nm in dim:
+            cols[k].set_opacity(0.45)
+            cols[k][0].set_fill(SURFACE, opacity=1)
+    times = _cue_times(cues, words) if cues else [None, None]
+
+    def wait_cue(k):
+        t_ = times[k]
+        if t_ is not None and t_ - now(scene) > 1 / 30:
+            scene.wait(t_ - now(scene))
     if reveal == "left":   # the right card waits as an empty outline, so the screen stays balanced
         scene.add(cols[1][0].copy().set_fill(BG, opacity=1).set_stroke(opacity=0.35))
     if reveal == "right":
         scene.add(cols[0])
     else:
+        wait_cue(0)
         scene.play(FadeIn(cols[0], shift=RIGHT * 0.3 if side else DOWN * 0.2), run_time=0.5)
     if reveal != "left":
+        wait_cue(1)
         scene.play(FadeIn(cols[1], shift=LEFT * 0.3 if side else UP * 0.2), run_time=0.5)
     if n:
         scene.play(FadeIn(n), run_time=0.3)
@@ -875,9 +912,14 @@ def waterfall_rows(scene, start: tuple, steps: list, end: tuple, upto: int | Non
 
 
 def fan_out(scene, top: str, children: list, title: str | None = None, color: str = TEAL,
-            child_color: str = AMBER, duration: float | None = None):
+            child_color: str = AMBER, duration: float | None = None, top_from: str | None = None,
+            cues: list | None = None, words: list | None = None):
     """One thing feeding several others: a card on top with arrows down to a card for each child,
-    e.g. wages -> Provident Fund, gratuity."""
+    e.g. wages -> Provident Fund, gratuity. top_from: a larger title shown first that turns into the top card
+    (e.g. "Competency-based pay" -> "Competency"). cues: with top_from, the word on which it turns, then one word
+    per child; without it, one word per child. Each child (with its arrow) appears as the voice says its word."""
+    if top_from or cues:
+        return _fan_out_cued(scene, top, children, top_from, color, child_color, duration, cues, words)
     def card(s, col):
         t = txt(wrap(s, 10), size=BODY_SIZE, color=col, weight=ULTRABOLD, line_spacing=0.9)
         return t
@@ -907,6 +949,127 @@ def fan_out(scene, top: str, children: list, title: str | None = None, color: st
     scene.play(FadeIn(topc, shift=DOWN * 0.2), run_time=0.5)
     scene.play(LaggedStart(*[GrowArrow(a) for a in arrows], lag_ratio=0.3), run_time=0.6)
     scene.play(LaggedStart(*[FadeIn(g, shift=UP * 0.2) for g in kids], lag_ratio=0.3), run_time=0.6)
+    scene.pad_to(duration)
+
+
+def _fan_out_cued(scene, top, children, top_from, color, child_color, duration, cues, words):
+    """The cued fan-out: the top card, then one card per child stacked under it, each joined to a trunk line on
+    the left by its own arrow, so every child gets the full width and the body text size."""
+    tt = txt(_wrap_to(top, CONTENT_W - 1.0, HEAD_SIZE, ULTRABOLD), size=HEAD_SIZE, color=color, weight=ULTRABOLD,
+             line_spacing=0.9)
+    topc = VGroup(panel(CONTENT_W, tt.height + 0.8, stroke=color), tt)
+    topc[1].move_to(topc[0])
+    indent = 1.1
+    kid_w = CONTENT_W - indent
+    kids = VGroup()
+    for c in children:
+        t = txt(_wrap_to(c, kid_w - 0.6, BODY_SIZE, ULTRABOLD), size=BODY_SIZE, color=child_color, weight=ULTRABOLD,
+                line_spacing=0.9)
+        box = panel(kid_w, t.height + 0.7, stroke=child_color)
+        t.move_to(box).align_to(box, LEFT).shift(RIGHT * 0.3)
+        kids.add(VGroup(box, t))
+    kids.arrange(DOWN, buff=0.35)
+    group = VGroup(topc, kids).arrange(DOWN, buff=0.6)
+    topc.set_x(0)
+    kids.set_x(GRID_RIGHT - kid_w / 2)
+    x = GRID_LEFT + 0.45
+    trunk = Line([x, topc.get_bottom()[1], 0], [x, kids[-1].get_y(), 0], color=MUTED, stroke_width=5)
+    arrows = VGroup(*[Arrow([x, g.get_y(), 0], [g.get_left()[0], g.get_y(), 0], buff=0.05, color=MUTED, stroke_width=5,
+                            max_tip_length_to_length_ratio=0.35) for g in kids])
+    whole = VGroup(topc, kids, trunk, arrows)
+    centre_y(whole)
+    times = _cue_times(cues, words) if cues else None
+    times = list(times or [None] * ((1 if top_from else 0) + len(kids)))
+
+    def wait_to(t_):
+        if t_ is not None and t_ - now(scene) > 1 / 30:
+            scene.wait(t_ - now(scene))
+    if top_from:
+        big = txt(_wrap_to(top_from, CONTENT_W, HEAD_SIZE, ULTRABOLD, hyphens=True), size=HEAD_SIZE, color=color, weight=ULTRABOLD,
+                  line_spacing=0.9).move_to(topc)
+        card = topc[0]
+        card.save_state()
+        card.set_fill(opacity=0).set_stroke(opacity=0)
+        scene.add(card)   # the card sits behind the words from the start, so it never covers them
+        scene.play(FadeIn(big, shift=UP * 0.2), run_time=0.5)
+        wait_to(times.pop(0))
+        scene.play(ReplacementTransform(big, tt), Restore(card), run_time=0.6)
+    else:
+        scene.play(FadeIn(topc, shift=DOWN * 0.2), run_time=0.5)
+    for i, g in enumerate(kids):
+        wait_to(times[i])
+        grow = [Create(Line(trunk.get_start(), [x, g.get_y(), 0], color=MUTED, stroke_width=5))] if i == 0 else \
+               [Create(Line([x, kids[i - 1].get_y(), 0], [x, g.get_y(), 0], color=MUTED, stroke_width=5))]
+        scene.play(*grow, GrowArrow(arrows[i]), FadeIn(g, shift=RIGHT * 0.2), run_time=0.45)
+    scene.pad_to(duration)
+
+
+def row_steps(scene, items: list, title: str | None = None, cues: list | None = None, under: str | None = None,
+              under_cue: str | None = None, mark: str | None = None, mark_on: list | None = None,
+              mark_cue: str | None = None, words: list | None = None, duration: float | None = None,
+              color: str = TEAL):
+    """Up to three short steps side by side, joined by arrows, left to right (e.g. Machine 1 -> 2 -> 3), each as
+    the voice says its cue word. A step ending in a number ("Machine 1") shows the name at the note size over the
+    number at the headline size. under: a line under all the boxes, joined to them by a bracket (e.g. "Same job"),
+    shown on under_cue. mark: an amber label under some of the boxes (mark_on: box numbers from 1, e.g. [2, 3]),
+    shown on mark_cue (e.g. "Pay rises")."""
+    h = _heading(scene, title)
+    k = len(items)
+    gap = 0.55
+    w = (CONTENT_W - gap * (k - 1)) / k
+    def label(s):
+        # "Machine 1": the name small on top, the number large under it, so three boxes fit side by side
+        head, _, last = s.rpartition(" ")
+        if head and last.isdigit():
+            return VGroup(txt(head, size=NOTE_SIZE, color=MUTED, weight=BOLD),
+                          txt(last, size=HEAD_SIZE, color=color, weight=ULTRABOLD)).arrange(DOWN, buff=0.15)
+        return txt(_wrap_to(s, w - 0.3, BODY_SIZE, BOLD), size=BODY_SIZE, weight=BOLD, line_spacing=0.85)
+    ts = [label(s) for s in items]
+    bh = max(t.height for t in ts) + 0.7
+    boxes = VGroup(*[VGroup(panel(w, bh, stroke=color), t) for t in ts]).arrange(RIGHT, buff=gap)
+    for b in boxes:
+        b[1].move_to(b[0])
+    arrows = VGroup(*[Arrow(boxes[i].get_right(), boxes[i + 1].get_left(), buff=0.04, color=AMBER, stroke_width=6,
+                            max_tip_length_to_length_ratio=0.5) for i in range(k - 1)])
+    parts = [boxes, arrows]
+    marks = VGroup()
+    if mark:
+        for i in mark_on or []:
+            m = txt(_wrap_to(mark, w, NOTE_SIZE, BOLD), size=NOTE_SIZE, color=AMBER, weight=BOLD, line_spacing=0.85)
+            up = Arrow(DOWN * 0.35, UP * 0.35, buff=0, color=AMBER, stroke_width=6, max_tip_length_to_length_ratio=0.4)
+            g = VGroup(up, m).arrange(DOWN, buff=0.12)
+            g.next_to(boxes[i - 1], DOWN, buff=0.25)
+            marks.add(g)
+        parts.append(marks)
+    ug = None
+    if under:
+        below = marks if len(marks) else boxes
+        left, right = boxes.get_left()[0] + 0.1, boxes.get_right()[0] - 0.1
+        y = below.get_bottom()[1] - 0.45
+        br = VGroup(Line([left, y + 0.25, 0], [left, y, 0]), Line([left, y, 0], [right, y, 0]),
+                    Line([right, y, 0], [right, y + 0.25, 0])).set_stroke(TEXT, width=5)
+        ut = txt(under, size=BODY_SIZE, weight=ULTRABOLD).next_to(br, DOWN, buff=0.3)
+        ug = VGroup(br, ut)
+        parts.append(ug)
+    _place(VGroup(*parts), h)
+    times = _cue_times(cues, words) if cues else [None] * k
+
+    def wait_to(word):
+        t_ = (_cue_times([word], words) or [None])[0] if word else None
+        if t_ is not None and t_ - now(scene) > 1 / 30:
+            scene.wait(t_ - now(scene))
+    for i, b in enumerate(boxes):
+        t_ = times[i] if times else None
+        if t_ is not None and t_ - now(scene) > 1 / 30:
+            scene.wait(t_ - now(scene))
+        scene.play(*([GrowArrow(arrows[i - 1])] if i else []), FadeIn(b, shift=RIGHT * 0.2), run_time=0.45)
+    if ug is not None:
+        wait_to(under_cue)
+        scene.play(FadeIn(ug, shift=UP * 0.15), run_time=0.45)
+    if len(marks):
+        wait_to(mark_cue)
+        scene.play(*[FadeIn(m, shift=UP * 0.15) for m in marks], run_time=0.45)
+        scene.play(*[Indicate(m[1], color=AMBER, scale_factor=1.12) for m in marks], run_time=0.6)
     scene.pad_to(duration)
 
 
