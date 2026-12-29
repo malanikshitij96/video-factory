@@ -630,12 +630,22 @@ def module_key(m: str | None) -> tuple:
     return tuple(int(x) for x in m.split(".")) if m else (9999, 9999)
 
 
-def earlier_unposted(m: str | None, posted: set) -> list[str]:
-    """Earlier videos of the same module not posted yet (for 3.8: any of 3.1 to 3.7)."""
+def known_modules() -> set:
+    """Module numbers of every video that has a storyboard in the private content repository."""
+    root = content_dir() / "videos"
+    return {m for m in (module_of(d.name) for d in root.iterdir() if d.is_dir()) if m}
+
+
+def earlier_unposted(m: str | None, posted: set, known: set | None = None) -> list[str]:
+    """Videos that must be posted before this one. Module order overrides readiness (owner's rule, 29 Dec 2026):
+    every earlier video of the same module (for 3.8: 3.1 to 3.7, even ones not written yet), and every earlier
+    video of any module that already has a storyboard."""
     if not m:
         return []
     mod, k = m.split(".")
-    return [f"{mod}.{j}" for j in range(1, int(k)) if f"{mod}.{j}" not in posted]
+    need = {f"{mod}.{j}" for j in range(1, int(k))}
+    need |= {x for x in (known or set()) if module_key(x) < module_key(m)}
+    return sorted((x for x in need if x not in posted), key=module_key)
 
 
 def post_next(dry: bool = False) -> None:
@@ -669,15 +679,16 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
     if dry:
         say("TEST RUN: nothing will be posted or moved")
         say(blocked or "Posting is allowed in this slot")
-    # Module order (owner's rule, 29 Dec 2026): videos go out in module order. A video such as 3.8 waits until
-    # 3.1 to 3.7 are all posted, even if it is approved first.
+    # Module order overrides every other posting rule (owner's rule, 29 Dec 2026): videos go out strictly in module
+    # order, never by readiness. 3.8 waits for 3.1 to 3.7; 4.1 waits for every earlier video with a storyboard.
     posted = {module_of(i["name"]) for i in g.drive_list(f["posted"]) if i["mimeType"] == g.FOLDER} - {None}
     ready = [i for i in g.drive_list(f["ready"]) if i["mimeType"] == g.FOLDER]
     ready.sort(key=lambda i: (module_key(module_of(i["name"])), i["name"]))
     queued_next = False
+    known = known_modules()
     for item in ready:
         vid = item["name"]
-        missing = earlier_unposted(module_of(vid), posted)
+        missing = earlier_unposted(module_of(vid), posted, known)
         if missing:
             say(f"Video {vid} (Module {module_of(vid)}) waits: Module {', '.join(missing)} not posted yet")
             continue
