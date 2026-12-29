@@ -1388,24 +1388,28 @@ def question_card(scene, question: str, answer: str | None = None, duration: flo
             scene.wait(t - now(scene))
 
     times = _cue_times(cues if choices else ([cue] if cue else None), words) if (cues or cue) else None
-    if ld:
+    if instant:   # the lead (if any) and the card are both there from the first frame
+        scene.add(*([ld] if ld else []), qg)
+    elif ld:
         scene.play(FadeIn(ld, shift=UP * 0.2), run_time=0.5)
         wait_for(question_cue)
-    if instant:
-        scene.add(qg)
-    else:
+    if not instant:
         scene.play(FadeIn(qg, shift=UP * 0.25), run_time=0.8, rate_func=smooth)
     if lights:
-        flat = "".join(q.text.split())   # a Text keeps one glyph per character that isn't white space
-        lit = None
+        lit, lit_col = None, TEXT
         for phrase, cue_word in lights:
             key = "".join(phrase.split())
-            i = flat.lower().find(key.lower())
-            if i < 0:
-                raise ValueError(f"question_card: '{phrase}' is not in the question")
-            part = VGroup(*q.submobjects[i:i + len(key)])
+            for src in ([q, ld] if ld else [q]):   # the question first, then the lead line
+                flat = "".join(src.text.split())   # a Text keeps one glyph per character that isn't white space
+                i = flat.lower().find(key.lower())
+                if i >= 0:
+                    break
+            else:
+                raise ValueError(f"question_card: '{phrase}' is not in the question or the lead")
+            part = VGroup(*src.submobjects[i:i + len(key)])
             wait_for(cue_word)
-            anims = [part.animate.set_color(AMBER)] + ([lit.animate.set_color(TEXT)] if lit is not None else [])
+            anims = [part.animate.set_color(AMBER)] + ([lit.animate.set_color(lit_col)] if lit is not None else [])
+            lit_col = MUTED if src is ld else TEXT
             scene.play(*anims, run_time=0.3)
             lit = part
     for k, a_ in enumerate(after):
