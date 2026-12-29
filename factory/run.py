@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import os
 import shutil
 import subprocess
@@ -615,6 +616,28 @@ def approve(vid: str, by: str) -> None:
         say(f"--- {k}\n{meta.get(k)}")
 
 
+def module_of(vid: str) -> str | None:
+    """The module number of a video, e.g. "3.8", from its storyboard in the private content repository."""
+    try:
+        sb = json.loads((content_dir() / "videos" / vid / "storyboard.json").read_text(encoding="utf-8"))
+    except Exception:
+        sb = {}
+    m = str(sb.get("module") or {"003": "1.1", "004": "1.2", "005": "1.3"}.get(vid, "")).strip()  # first three had no module field
+    return m if re.fullmatch(r"\d+\.\d+", m) else None
+
+
+def module_key(m: str | None) -> tuple:
+    return tuple(int(x) for x in m.split(".")) if m else (9999, 9999)
+
+
+def earlier_unposted(m: str | None, posted: set) -> list[str]:
+    """Earlier videos of the same module not posted yet (for 3.8: any of 3.1 to 3.7)."""
+    if not m:
+        return []
+    mod, k = m.split(".")
+    return [f"{mod}.{j}" for j in range(1, int(k)) if f"{mod}.{j}" not in posted]
+
+
 def post_next(dry: bool = False) -> None:
     """Runs every hour. Inside the posting window, and when at least 30 minutes have passed since the last post,
     the oldest built video not yet posted goes to YouTube and Instagram, then to Posted. A video counts as
@@ -646,10 +669,18 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
     if dry:
         say("TEST RUN: nothing will be posted or moved")
         say(blocked or "Posting is allowed in this slot")
-    for item in g.drive_list(f["ready"]):
-        if item["mimeType"] != g.FOLDER:
-            continue
+    # Module order (owner's rule, 29 Dec 2026): videos go out in module order. A video such as 3.8 waits until
+    # 3.1 to 3.7 are all posted, even if it is approved first.
+    posted = {module_of(i["name"]) for i in g.drive_list(f["posted"]) if i["mimeType"] == g.FOLDER} - {None}
+    ready = [i for i in g.drive_list(f["ready"]) if i["mimeType"] == g.FOLDER]
+    ready.sort(key=lambda i: (module_key(module_of(i["name"])), i["name"]))
+    queued_next = False
+    for item in ready:
         vid = item["name"]
+        missing = earlier_unposted(module_of(vid), posted)
+        if missing:
+            say(f"Video {vid} (Module {module_of(vid)}) waits: Module {', '.join(missing)} not posted yet")
+            continue
         state = read_state(item["id"])
         if state.get("status") not in ("ready", "approved"):
             continue
@@ -666,8 +697,9 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         if yt_done and ig_done:
             continue
         if dry:
-            say(f"Video {vid} would be posted next" + ("" if not blocked else " once the slot allows"))
-            say(f"  YouTube title: {meta['youtube_title']}")
+            say(f"Video {vid} (Module {module_of(vid)}) " + ("would follow later" if queued_next else
+                "would be posted next" + ("" if not blocked else " once the slot allows")))
+            queued_next = True
             continue
         say(f"Posting video {vid}")
         if yt_done:
