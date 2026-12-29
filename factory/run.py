@@ -144,6 +144,28 @@ def _fixed_sec(sb: dict) -> float:
     return total
 
 
+def _held_rows(sc: dict) -> int:
+    """Waterfall rows that appear in this scene. Each stays on screen at least MIN_HOLD_SEC, even past the voice."""
+    if sc.get("template") != "waterfall_rows":
+        return 0
+    c = sc.get("content") or {}
+    n = len(c.get("steps") or []) + 2                     # start bar, each step, end bar
+    upto = c.get("upto") if c.get("upto") is not None else n
+    return max(0, upto - (c.get("shown") or 0)) + (1 if c.get("tag") else 0)
+
+
+def planned_seconds(sb: dict, pace: float) -> float:
+    """The longest the video could run: each scene's words at `pace` plus its pauses (or its held waterfall rows
+    when those take longer), a breath after every scene, and every silent scene at its full set length."""
+    from brand.tokens import MIN_HOLD_SEC, PAUSE_SEC, SCENE_GAP_SEC
+    total = 0.0
+    for sc in sb["scenes"]:
+        words, marks = _spoken(sc)
+        voice = words / pace + marks * PAUSE_SEC if words else float(sc.get("duration_sec") or 3.0)
+        total += max(voice, _held_rows(sc) * MIN_HOLD_SEC) + SCENE_GAP_SEC
+    return total
+
+
 def measured_builds() -> list[dict]:
     """Every built video in Drive (Ready and Posted) whose finished length is known: its number, spoken words,
     non-speech seconds, real length and effective pace. Numbers only."""
@@ -162,7 +184,7 @@ def measured_builds() -> list[dict]:
             words, fixed = sum(_spoken(sc)[0] for sc in sb["scenes"]), _fixed_sec(sb)
             if words and length > fixed:
                 out.append({"video": item["name"], "words": words, "fixed": fixed, "length": length,
-                            "pace": words / (length - fixed)})
+                            "pace": words / (length - fixed), "storyboard": sb})
         except Exception:
             continue
     return out
@@ -195,12 +217,12 @@ def preflight_length(vid: str, sb: dict) -> None:
     """Before anything is made: the longest the video could run, from the script at the slowest pace ever measured."""
     pace, note = slowest_pace()
     words = sum(_spoken(sc)[0] for sc in sb["scenes"])
-    est = words / pace + _fixed_sec(sb)
+    est = planned_seconds(sb, pace)
     say(f"  pace: {note}")
     cut = max(0, int((est - PLAN_LIMIT_SEC) * pace + 0.999))
     length_gate(vid, est, "estimate before the build",
-                f"{words} spoken words at {pace:.2f} words a second plus {_fixed_sec(sb):.1f} s of pauses, breaths "
-                f"and silent screens. About {cut} words need to go.")
+                f"{words} spoken words at {pace:.2f} words a second, with every pause, breath, silent screen and held "
+                f"waterfall row. About {cut} words need to go.")
 
 
 def length_audit() -> None:
@@ -210,7 +232,7 @@ def length_audit() -> None:
     say(f"Pace used: {pace:.2f} words a second ({note})")
     worst = None
     for b in builds:
-        est = b["words"] / pace + b["fixed"]
+        est = planned_seconds(b["storyboard"], pace)
         gap = est - b["length"]
         worst = gap if worst is None else min(worst, gap)
         say(f"  video {b['video']}: {b['words']} words, real {b['length']:.1f} s, estimate {est:.1f} s, "

@@ -21,13 +21,18 @@ faster-whisper, FFmpeg). Fonts: Plus Jakarta Sans (SIL Open Font License).
 ## Build targets for upcoming videos (28 December 2026)
 
 Instructions for the next videos built; videos already posted stay as they are. These are targets for
-the build, not yet code: the scene templates and code are unchanged until the screen changes are approved.
+the build; the length rule below is enforced in the code, the others wait until the screen changes are approved.
 
-- **Length:** at most 57 seconds per video, counted from the very first frame (about 140 spoken words), planned
-  that way from the first draft of the script. Before anything is made, the build estimates the longest the video
-  could run (its spoken words at the slowest pace ever measured on a finished build, plus every pause, breath and
-  silent screen) and does not start unless that is at most 55 seconds, 2 seconds under the limit. The finished
-  video is measured again as a last check and is not saved to Ready if it runs over 57 seconds.
+- **Length:** at most 57 seconds per video, counted from the very first frame, planned that way from the first
+  draft of the script. Before anything is made, the build works out the longest the video could run and does not
+  start unless that is at most 55 seconds (2 seconds of margin):
+  - spoken words at 2.6 words a second (slower than the slowest pace ever measured on a finished video),
+  - plus 0.5 s for every [pause] and 0.3 s for the breath after every screen,
+  - plus every silent screen (such as the cover) at its full set length,
+  - and a waterfall screen counts at least 1.5 s for each row it shows, when that is longer than its words.
+  Word guide: about 125 spoken words with 12 screens and 6 pauses; fewer with more screens or pauses (about
+  118 words with 20 screens and 6 pauses). The finished video is measured again as a last check and is not saved to Ready if
+  it runs over 57 seconds.
 - **First frame:** the hook question at full size from the very first frame. No cover flash (the 0.3 to
   0.5 second title cover is dropped for upcoming videos).
 - **Movement:** a new screen or a visible movement on screen every 2 to 3 seconds; no screen sits still longer.
