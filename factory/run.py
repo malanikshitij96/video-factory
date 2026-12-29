@@ -334,7 +334,7 @@ def post_instagram() -> None:
 
 # ----------------------------------------------------------------------------- scheduled posting
 POST_WINDOW_IST = (8, 23)    # a post may start from 8 AM up to (not after) 11 PM India time
-POST_GAP_HOURS = 2           # at least this long between two posts
+POST_GAP_MINUTES = 30        # at least this long between two posts (owner's choice, 29 Dec 2026)
 POST_TEXT_FIELDS = ("youtube_title", "youtube_description", "tags", "instagram_caption")
 
 
@@ -396,7 +396,7 @@ def approve(vid: str, by: str) -> None:
 
 
 def post_next(dry: bool = False) -> None:
-    """Runs every hour. Inside the posting window, and when at least two hours have passed since the last post,
+    """Runs every hour. Inside the posting window, and when at least 30 minutes have passed since the last post,
     the oldest built video not yet posted goes to YouTube and Instagram, then to Posted. A video counts as
     ready only once it is built and the owner has said yes to posting it ("approved_to_post": true in its
 publish.json, set after his yes in chat). If none is ready, nothing happens.
@@ -418,8 +418,8 @@ publish.json, set after his yes in chat). If none is ready, nothing happens.
         LOGS.mkdir(parents=True, exist_ok=True)
         last = json.loads(g.drive_download(last_file["id"], LOGS / "last-post.json").read_text(encoding="utf-8"))
         gap = now - dt.datetime.fromisoformat(last["at"])
-        if gap < dt.timedelta(hours=POST_GAP_HOURS, minutes=-10):   # 10 minutes' slack for GitHub's late starts
-            blocked = blocked or f"Last post was {gap.total_seconds() / 3600:.1f} h ago; waiting for the {POST_GAP_HOURS} h gap"
+        if gap < dt.timedelta(minutes=POST_GAP_MINUTES - 2):   # 2 minutes' slack for GitHub's late starts
+            blocked = blocked or f"Last post was {gap.total_seconds() / 60:.0f} min ago; waiting for the {POST_GAP_MINUTES} min gap"
             if not dry:
                 say(blocked)
                 return
