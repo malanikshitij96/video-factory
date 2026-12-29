@@ -54,7 +54,7 @@ def _read() -> tuple[list[str], str | None, int]:
 
 
 def _ensure_branch(repo: str, token: str) -> None:
-    """Make the alerts branch from the default branch's first commit if it doesn't exist yet."""
+    """Make the alerts branch from the default branch if it does not exist yet."""
     code, _ = tracker._call("GET", f"{tracker.API}/repos/{repo}/branches/{_branch()}", token)
     if code != 404:
         return
