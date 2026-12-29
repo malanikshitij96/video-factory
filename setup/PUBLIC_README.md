@@ -24,8 +24,10 @@ Instructions for the next videos built; videos already posted stay as they are. 
 the build, not yet code: the scene templates and code are unchanged until the screen changes are approved.
 
 - **Length:** at most 57 seconds per video, counted from the very first frame (about 140 spoken words), planned
-  that way from the first draft of the script. The build checks the finished video and stops, without saving it to
-  Ready, if it runs over 57 seconds.
+  that way from the first draft of the script. Before anything is made, the build estimates the longest the video
+  could run (its spoken words at the slowest pace ever measured on a finished build, plus every pause, breath and
+  silent screen) and does not start unless that is at most 55 seconds, 2 seconds under the limit. The finished
+  video is measured again as a last check and is not saved to Ready if it runs over 57 seconds.
 - **First frame:** the hook question at full size from the very first frame. No cover flash (the 0.3 to
   0.5 second title cover is dropped for upcoming videos).
 - **Movement:** a new screen or a visible movement on screen every 2 to 3 seconds; no screen sits still longer.

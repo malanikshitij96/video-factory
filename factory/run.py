@@ -121,6 +121,107 @@ def fetch_voice() -> Path:
 MAX_LENGTH_SEC = 57   # the owner's rule (29 Dec 2026): every video is at most 57 seconds, from the very first frame
 
 
+SAFE_PACE_WPS = 2.6   # words a second to assume when no earlier build can be measured (slower than the voice aims for)
+PLAN_LIMIT_SEC = 55   # the estimate before a build must be at most this: 2 s of margin under MAX_LENGTH_SEC
+
+
+def _spoken(scene: dict) -> tuple[int, int]:
+    """(spoken words, [pause] marks) in one scene's narration."""
+    text = scene.get("narration") or ""
+    return len(text.replace("[pause]", " ").split()), text.count("[pause]")
+
+
+def _fixed_sec(sb: dict) -> float:
+    """The parts of the length that aren't speech: a breath after every scene, every [pause], and every silent
+    scene (the cover, held screens) at its set length (3 s when none is set, as the voice step does)."""
+    from brand.tokens import PAUSE_SEC, SCENE_GAP_SEC
+    total = 0.0
+    for sc in sb["scenes"]:
+        words, marks = _spoken(sc)
+        total += SCENE_GAP_SEC + marks * PAUSE_SEC
+        if not words:
+            total += float(sc.get("duration_sec") or 3.0)
+    return total
+
+
+def measured_builds() -> list[dict]:
+    """Every built video in Drive (Ready and Posted) whose finished length is known: its number, spoken words,
+    non-speech seconds, real length and effective pace. Numbers only."""
+    f = factory_folders()
+    found = []
+    for parent in (f["ready"], f["posted"]):
+        found += [i for i in g.drive_list(parent) if i["mimeType"] == g.FOLDER and i["name"].isdigit()]
+    out = []
+    for item in sorted(found, key=lambda i: i["name"]):
+        try:
+            length = float(read_state(item["id"]).get("length_sec") or 0)
+            sbf = g.drive_find("storyboard.json", item["id"])
+            if not length or not sbf:
+                continue
+            sb = json.loads(g.drive_download(sbf["id"], LOGS / "pace-storyboard.json").read_text(encoding="utf-8"))
+            words, fixed = sum(_spoken(sc)[0] for sc in sb["scenes"]), _fixed_sec(sb)
+            if words and length > fixed:
+                out.append({"video": item["name"], "words": words, "fixed": fixed, "length": length,
+                            "pace": words / (length - fixed)})
+        except Exception:
+            continue
+    return out
+
+
+def slowest_pace() -> tuple[float, str]:
+    """The slowest effective pace (words a second) ever measured on a finished build. Anything that made a video
+    longer than its voice (screens held longer, slow lines) counts as slower speech, so estimates err long."""
+    builds = measured_builds()
+    if not builds:
+        return SAFE_PACE_WPS, "no earlier build measured; safe default used"
+    slow = min(builds, key=lambda b: b["pace"])
+    pace = min(slow["pace"], SAFE_PACE_WPS)
+    return pace, f"slowest of {len(builds)} builds: video {slow['video']} at {slow['pace']:.2f} words a second"
+
+
+def length_gate(vid: str, seconds: float, what: str, detail: str) -> None:
+    """Stop the build before anything is made when the estimate is over PLAN_LIMIT_SEC."""
+    if seconds <= PLAN_LIMIT_SEC:
+        say(f"  length check ({what}): {seconds:.1f} s, within {PLAN_LIMIT_SEC} s (limit {MAX_LENGTH_SEC} s)")
+        return
+    over = seconds - PLAN_LIMIT_SEC
+    tracker.record(vid, "built", "failed", f"{what}: {seconds:.1f} s, {over:.1f} s over {PLAN_LIMIT_SEC} s", say=say)
+    raise SystemExit(f"Video {vid} could run up to {seconds:.1f} s ({what}). Builds start only when that is at most "
+                     f"{PLAN_LIMIT_SEC} s (the {MAX_LENGTH_SEC}-second limit less 2 s of margin), so nothing was made. "
+                     f"{detail} Shorten the script and build again.")
+
+
+def preflight_length(vid: str, sb: dict) -> None:
+    """Before anything is made: the longest the video could run, from the script at the slowest pace ever measured."""
+    pace, note = slowest_pace()
+    words = sum(_spoken(sc)[0] for sc in sb["scenes"])
+    est = words / pace + _fixed_sec(sb)
+    say(f"  pace: {note}")
+    cut = max(0, int((est - PLAN_LIMIT_SEC) * pace + 0.999))
+    length_gate(vid, est, "estimate before the build",
+                f"{words} spoken words at {pace:.2f} words a second plus {_fixed_sec(sb):.1f} s of pauses, breaths "
+                f"and silent screens. About {cut} words need to go.")
+
+
+def length_audit() -> None:
+    """Checks the estimate against every finished build: it must never come out shorter than the real video."""
+    builds = measured_builds()
+    pace, note = slowest_pace()
+    say(f"Pace used: {pace:.2f} words a second ({note})")
+    worst = None
+    for b in builds:
+        est = b["words"] / pace + b["fixed"]
+        gap = est - b["length"]
+        worst = gap if worst is None else min(worst, gap)
+        say(f"  video {b['video']}: {b['words']} words, real {b['length']:.1f} s, estimate {est:.1f} s, "
+            f"estimate minus real {gap:+.1f} s")
+    if worst is None:
+        say("No finished build could be measured")
+    else:
+        say(f"Smallest estimate minus real: {worst:+.1f} s "
+            + ("(the estimate was never shorter than the real video)" if worst >= 0 else "(ESTIMATE TOO SHORT)"))
+
+
 def build(vid: str, voice: str | None, draft: bool) -> None:
     say(f"Building video {vid}")
     src = content_dir() / "videos" / vid
@@ -152,6 +253,8 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     # adds a track from Instagram's own library when posting.
     two_versions = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8")).get("instagram_version") == "no_music"
     t0 = time.time()
+    if not draft:
+        preflight_length(vid, json.loads((vdir / "storyboard.json").read_text(encoding="utf-8")))
     try:
         step("scenes", [py, "pipeline/scenes_build.py", str(vdir)], "1_scenes")
         vpy = os.environ.get("VOICE_PYTHON", py)  # the voice needs its own environment (older numpy)
@@ -538,6 +641,7 @@ def main() -> None:
     sub.add_parser("post-instagram")
     sub.add_parser("refresh-instagram-token")
     sub.add_parser("check-instagram")
+    sub.add_parser("length-audit")
     sub.add_parser("post-next").add_argument("--dry", action="store_true", help="report only; post nothing")
     ap_ = sub.add_parser("approve")
     ap_.add_argument("video")
@@ -564,6 +668,8 @@ def main() -> None:
             post_instagram()
         elif a.cmd == "post-next":
             post_next(a.dry)
+        elif a.cmd == "length-audit":
+            length_audit()
         elif a.cmd == "approve":
             approve(a.video, a.by)
         elif a.cmd == "check-instagram":
