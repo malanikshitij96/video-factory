@@ -3,7 +3,7 @@
 # owner's latest approvals each time, so an approved video waits at most about 20 minutes.
 # Inside 8 AM to 11 PM India time, and when at least 30 minutes
 # have passed since the last post, the oldest approved video not yet posted goes to YouTube and Instagram.
-# If nothing is ready, nothing happens. Plain code on GitHub's free runners: no AI is used.
+# If nothing is ready, nothing happens. After each pass the tracker page is refreshed. Plain code on GitHub's free runners: no AI is used.
 # GitHub's clock is UTC (India minus 5:30) and it can start a scheduled run a few minutes late.
 name: Post next video
 on:
@@ -34,6 +34,9 @@ jobs:
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
       IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
+      # The tracker page is refreshed after every pass, so it is never more than about 20 minutes old.
+      WRITE_TOKEN: ${{ secrets.STATUS_TOKEN }}
+      PRIVATE_REPO: ${{ vars.CONTENT_REPO }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/checkout@v4
@@ -55,6 +58,7 @@ jobs:
             git -C private pull -q --ff-only || echo "Couldn't fetch the latest approvals; using the last copy"
             echo "Check $i of $passes"
             python -m factory.run post-next $DRY
+            [ -z "$DRY" ] && { bash factory/save_status.sh || echo "Tracker page not refreshed this pass"; }
             [ "$i" -lt "$passes" ] && sleep 1200
           done
           true

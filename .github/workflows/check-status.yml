@@ -42,22 +42,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q requests
-      - run: python -m factory.check_posts --out "$RUNNER_TEMP/status.json" --page "$RUNNER_TEMP/README.md"
-      - name: Save status.json and the tracker page on the private repository's status branch
+      - name: Check and save status.json and the tracker page on the private repository's status branch
         env:
           WRITE_TOKEN: ${{ secrets.STATUS_TOKEN }}
           PRIVATE_REPO: ${{ vars.CONTENT_REPO }}
-        run: |
-          [ -n "$WRITE_TOKEN" ] || { echo "No STATUS_TOKEN secret: status not saved"; exit 1; }
-          mkdir -p "$RUNNER_TEMP/out" && cd "$RUNNER_TEMP/out"
-          git init -q -b status
-          cp "$RUNNER_TEMP/status.json" status.json
-          cp "$RUNNER_TEMP/README.md" README.md
-          git add status.json README.md
-          git -c user.name="video-factory" -c user.email="video-factory@users.noreply.github.com" commit -q -m "Status check"
-          git push -q -f "https://x-access-token:${WRITE_TOKEN}@github.com/${PRIVATE_REPO}.git" status 2>/dev/null \
-            || { echo "Status not saved: STATUS_TOKEN can't write to the private repository"; exit 1; }
-          echo "status saved"
+        run: bash factory/save_status.sh
 
   # Then start the scheduler, so posting runs every hour without an outside timer. It waits for this check to
   # finish (same "posting" group). The scheduler itself decides whether anything may post now.
