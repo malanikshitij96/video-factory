@@ -89,7 +89,7 @@ def template_for(t: str) -> tuple[str, list[str]]:
     return t, [p for p in params[1:] if p != "duration"]
 
 
-def scene_source(scene: dict) -> str:
+def scene_source(scene: dict, first: bool = False) -> str:
     t = scene.get("template")
     func, allowed = template_for(t)
     if func is None:
@@ -107,7 +107,10 @@ def scene_source(scene: dict) -> str:
     args.append(f"duration=D[{scene['id']!r}]")
     tag = scene.get("tag")
     pre = f"block_tag(self, {tag['text']!r}, {tag.get('kind', 'warn')!r})\n        " if tag else ""
-    return f"\n\nclass {scene_class_name(scene['id'])}(BrandScene):\n    def construct(self):\n        {pre}{func}(self, {', '.join(args)})\n"
+    # The video's first scene opens at full size on frame one, with no fade-in (owner's rule, 28 Dec 2026).
+    opening = "    instant_open = True\n\n" if first else ""
+    return (f"\n\nclass {scene_class_name(scene['id'])}(BrandScene):\n{opening}    def construct(self):\n"
+            f"        {pre}{func}(self, {', '.join(args)})\n")
 
 
 def main() -> None:
@@ -117,7 +120,7 @@ def main() -> None:
     vdir = video_dir(args.video)
     sb = load_storyboard(vdir)
     out = vdir / "scenes.py"
-    out.write_text(HEADER + "".join(scene_source(s) for s in sb["scenes"]), encoding="utf-8")
+    out.write_text(HEADER + "".join(scene_source(s, i == 0) for i, s in enumerate(sb["scenes"])), encoding="utf-8")
     log(f"Wrote {rel(out)}: {len(sb['scenes'])} scenes.")
 
 

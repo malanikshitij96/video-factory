@@ -143,24 +143,69 @@ def hold_problems(scene) -> list[str]:
     return out
 
 
+def still_problems(scene) -> list[str]:
+    """A stretch with no new screen and no visible movement longer than MAX_STILL_SEC."""
+    m = getattr(scene, "still_max", 0.0)
+    if m > MAX_STILL_SEC + 0.05:
+        return [f"sits still {m:.1f}s from {scene.still_max_at:.1f}s (most is {MAX_STILL_SEC:g}s)"]
+    return []
+
+
 # ----------------------------------------------------------------------------- base scene
 class BrandScene(Scene):
-    """Base class for every scene. Adds the corner mark and knows how to pad to a duration."""
+    """Base class for every scene. Adds the corner mark and knows how to pad to a duration.
+
+    instant_open (set on a video's first scene by pipeline/scenes_build.py): everything the scene puts on screen
+    before any time has passed appears at full size on the very first frame, with no fade-in, so the hook is
+    readable from frame one (owner's rule, 28 Dec 2026). Later reveals still animate.
+    The scene also records how long the screen sits still (only waits, no animation); still_problems() reports
+    any stretch over MAX_STILL_SEC."""
 
     show_corner_mark = True
+    instant_open = False
 
     def setup(self):
         _TOP[0] = CONTENT_TOP_Y - LABEL_GAP   # each scene starts with the full content area
         self.tag = None
         self.mark = None
+        self.still_run, self.still_from, self.still_max, self.still_max_at = 0.0, 0.0, 0.0, 0.0
         if self.show_corner_mark:
             self.mark = corner_mark()
             self.add(self.mark)
 
+    def play(self, *args, **kwargs):
+        from manim.animation.animation import prepare_animation
+        anims = [prepare_animation(a) for a in args]
+        waiting = bool(anims) and all(isinstance(a, Wait) for a in anims)
+        if self.instant_open and not waiting and now(self) < 1e-6:
+            for a in anims:   # straight to each animation's end state: on screen, full size, at frame one
+                a._setup_scene(self)
+                a.begin()
+                a.finish()
+                a.clean_up_from_scene(self)
+            return
+        t0 = now(self)
+        super().play(*anims, **kwargs)
+        if waiting:
+            if self.still_run == 0:
+                self.still_from = t0
+            self.still_run += now(self) - t0
+            if self.still_run > self.still_max:
+                self.still_max, self.still_max_at = self.still_run, self.still_from
+        else:
+            self.still_run = 0.0
+
     def tear_down(self):
-        """After the scene's last frame: check the layout and stop the build if anything is wrong."""
+        """After the scene's last frame: check the layout and stop the build if anything is wrong.
+        PREFLIGHT=1 (the check before the voice): print every problem, stillness included, and don't stop."""
         from brand.layout_check import LayoutError, check
         problems = sorted(set(check(self)) | set(getattr(self, "mid_problems", [])) | set(hold_problems(self)))
+        if os.environ.get("PREFLIGHT") == "1":
+            for p in problems + still_problems(self):
+                print(f"[preflight] {type(self).__name__}: {p}", flush=True)
+            return
+        for p in still_problems(self):   # judged before the voice; after it, only noted
+            print(f"[movement] {type(self).__name__}: {p}", flush=True)
         if problems and os.environ.get("LAYOUT_CHECK") == "report":
             print(f"[layout] {type(self).__name__}: {', '.join(problems)}", flush=True)
         elif problems:

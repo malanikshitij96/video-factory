@@ -7,6 +7,7 @@ shows only the video number, step names and timings.
   python -m factory.run publish-youtube 003                     after the owner approves: public upload + captions
   python -m factory.run post-instagram                    post the next approved video as a Reel
   python -m factory.run refresh-instagram-token           print nothing; save a fresh token as a secret
+  python -m factory.run preflight 003                     the checks before the voice, alone (opening, length, screens)
 
 Environment (GitHub secrets): CONTENT_DIR (checkout of the private repo), GOOGLE_*, IG_*, POST_TIME_IST
 (e.g. 18:23; empty = no publish time, the owner taps Public in YouTube Studio).
@@ -225,6 +226,83 @@ def preflight_length(vid: str, sb: dict) -> None:
                 f"waterfall row. About {cut} words need to go.")
 
 
+def preflight_opening(vid: str, sb: dict) -> None:
+    """Before anything is made: the video opens on its hook, spoken from the first frame, with no cover screen
+    (owner's rule, 28 Dec 2026). Storyboards of videos made before the rule carry "legacy_cover": true."""
+    scenes = sb.get("scenes") or []
+    covers = [sc["id"] for sc in scenes if sc.get("template") == "cover_card"]
+    problems = []
+    if covers and not sb.get("legacy_cover"):
+        problems.append(f"a cover screen ({', '.join(covers)}); the first frame must be the hook, so drop it")
+    if scenes and not sb.get("legacy_cover") and not _spoken(scenes[0])[0]:
+        problems.append(f"the first screen ({scenes[0]['id']}) has no spoken words; it must be the spoken hook")
+    if problems:
+        tracker.record(vid, "built", "failed", "opening: " + "; ".join(problems), say=say)
+        raise SystemExit(f"Video {vid} doesn't open on its hook: " + "; ".join(problems) + ". Nothing was made.")
+    say("  opening check: the first screen is the spoken hook, with no cover")
+
+
+def estimated_storyboard(sb: dict, pace: float) -> dict:
+    """A copy of the storyboard with each scene's length and word timings worked out from its text alone, at
+    `pace` words a second plus PAUSE_SEC for every [pause], as the voice step would time them."""
+    from brand.tokens import PAUSE_SEC
+    out = json.loads(json.dumps(sb))
+    for sc in out["scenes"]:
+        tokens = (sc.get("narration") or "").replace("[pause]", " [pause] ").split()
+        t, words = 0.0, []
+        for tok in tokens:
+            if tok == "[pause]":
+                t += PAUSE_SEC
+                continue
+            words.append({"word": tok, "start": round(t, 3), "end": round(t + 1 / pace, 3)})
+            t += 1 / pace
+        sc["words"] = words
+        sc["duration_sec"] = round(t, 3) if words else float(sc.get("duration_sec") or 3.0)
+    return out
+
+
+def preflight_screens(vid: str, vdir: Path, sb: dict, pace: float) -> None:
+    """Before the voice: run every screen on the estimated timings (nothing is drawn, so it takes a minute or two)
+    and stop if any screen would sit still longer than MAX_STILL_SEC, or breaks a layout or hold rule. Timings come
+    from the script at `pace`, the slowest pace assumed, so a real screen runs no longer still than the estimate."""
+    from brand.tokens import MAX_STILL_SEC
+    tmp = ROOT / "logs" / "preflight" / vid
+    shutil.rmtree(tmp, ignore_errors=True)
+    shutil.copytree(vdir, tmp, ignore=shutil.ignore_patterns("renders", "final", "audio"))
+    (tmp / "storyboard.json").write_text(json.dumps(estimated_storyboard(sb, pace), ensure_ascii=False, indent=1),
+                                         encoding="utf-8")
+    py = sys.executable
+    subprocess.run([py, "pipeline/scenes_build.py", str(tmp)], cwd=ROOT, check=True, capture_output=True, text=True)
+    from pipeline.common import scene_class_name
+    classes = [scene_class_name(sc["id"]) for sc in sb["scenes"]]
+    r = subprocess.run([py, "-m", "manim", "--dry_run", "-r", "1080,1920", "--media_dir", str(tmp / "media"),
+                        "--progress_bar", "none", "-v", "WARNING", str(tmp / "scenes.py"), *classes],
+                       cwd=ROOT, capture_output=True, text=True, env={**os.environ, "PREFLIGHT": "1"})
+    found = [ln.split("] ", 1)[1] for ln in r.stdout.splitlines() if ln.startswith("[preflight] ")]
+    shutil.rmtree(tmp, ignore_errors=True)
+    if r.returncode != 0:
+        tail = "\n".join((r.stderr or r.stdout).strip().splitlines()[-15:])
+        raise SystemExit(f"Video {vid}: the screen check before the voice could not run:\n{tail}")
+    if found:
+        for f_ in found:
+            say(f"  screen check: {f_}")
+        tracker.record(vid, "built", "failed", f"screen check: {len(found)} problem(s)", say=say)
+        raise SystemExit(f"Video {vid}: {len(found)} screen problem(s) found before the voice (see above; a screen may "
+                         f"sit still at most {MAX_STILL_SEC:g} s). Nothing was made. Add a reveal cue or split the screen, "
+                         f"then build again.")
+    say(f"  screen check: every screen moves at least every {MAX_STILL_SEC:g} s; layout and holds pass")
+
+
+def preflight(vid: str) -> None:
+    """The checks a build runs before the voice, on their own (no Drive needed): opening, length at the safe pace,
+    and every screen's movement and layout on estimated timings."""
+    vdir = content_dir() / "videos" / vid
+    sb = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8"))
+    preflight_opening(vid, sb)
+    length_gate(vid, planned_seconds(sb, SAFE_PACE_WPS), f"estimate at {SAFE_PACE_WPS} words a second", "")
+    preflight_screens(vid, vdir, sb, SAFE_PACE_WPS)
+
+
 def length_audit() -> None:
     """Checks the estimate against every finished build: it must never come out shorter than the real video."""
     builds = measured_builds()
@@ -276,7 +354,10 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
     two_versions = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8")).get("instagram_version") == "no_music"
     t0 = time.time()
     if not draft:
-        preflight_length(vid, json.loads((vdir / "storyboard.json").read_text(encoding="utf-8")))
+        sb_now = json.loads((vdir / "storyboard.json").read_text(encoding="utf-8"))
+        preflight_opening(vid, sb_now)
+        preflight_length(vid, sb_now)
+        preflight_screens(vid, vdir, sb_now, min(slowest_pace()[0], SAFE_PACE_WPS))
     try:
         step("scenes", [py, "pipeline/scenes_build.py", str(vdir)], "1_scenes")
         vpy = os.environ.get("VOICE_PYTHON", py)  # the voice needs its own environment (older numpy)
@@ -664,6 +745,7 @@ def main() -> None:
     sub.add_parser("refresh-instagram-token")
     sub.add_parser("check-instagram")
     sub.add_parser("length-audit")
+    sub.add_parser("preflight").add_argument("video")
     sub.add_parser("post-next").add_argument("--dry", action="store_true", help="report only; post nothing")
     ap_ = sub.add_parser("approve")
     ap_.add_argument("video")
@@ -690,6 +772,8 @@ def main() -> None:
             post_instagram()
         elif a.cmd == "post-next":
             post_next(a.dry)
+        elif a.cmd == "preflight":
+            preflight(a.video)
         elif a.cmd == "length-audit":
             length_audit()
         elif a.cmd == "approve":

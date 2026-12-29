@@ -21,7 +21,7 @@ faster-whisper, FFmpeg). Fonts: Plus Jakarta Sans (SIL Open Font License).
 ## Build targets for upcoming videos (28 December 2026)
 
 Instructions for the next videos built; videos already posted stay as they are. These are targets for
-the build; the length rule below is enforced in the code, the others wait until the screen changes are approved.
+the build; all three rules below are enforced in the code.
 
 - **Length:** at most 57 seconds per video, counted from the very first frame, planned that way from the first
   draft of the script. Before anything is made, the build works out the longest the video could run and does not
@@ -33,9 +33,17 @@ the build; the length rule below is enforced in the code, the others wait until 
   Word guide: about 125 spoken words with 12 screens and 6 pauses; fewer with more screens or pauses (about
   118 words with 20 screens and 6 pauses). The finished video is measured again as a last check and is not saved to Ready if
   it runs over 57 seconds.
-- **First frame:** the hook question at full size from the very first frame. No cover flash (the 0.3 to
-  0.5 second title cover is dropped for upcoming videos).
+- **First frame:** the hook at full size from the very first frame. No cover flash (the 0.3 to 0.5 second title
+  cover is dropped for upcoming videos). Enforced (29 December 2026): before anything is made, the build stops if
+  the storyboard has a cover screen or its first screen has no spoken words (storyboards of videos made before
+  the rule carry `"legacy_cover": true`). The first scene is drawn with `instant_open`: everything it shows
+  before any time passes is on screen, full size, on frame one, with no fade-in; later reveals still animate.
 - **Movement:** a new screen or a visible movement on screen every 2 to 3 seconds; no screen sits still longer.
+  Enforced (29 December 2026) before the voice: every screen is run (nothing drawn) on timings worked out from
+  the script at 2.6 words a second, and the build stops if any screen would sit still more than 3 seconds
+  (`MAX_STILL_SEC`), or breaks a layout or hold rule. A reveal cue on a spoken word, or a split screen, fixes it.
+  After the voice, stillness is only noted in the log. Run the same checks alone, with no Drive or voice:
+  `python -m factory.run preflight NNN`.
 
 The script rules that go with these targets are in the private content repository's
 `content/SCRIPT-RULES.md`.
