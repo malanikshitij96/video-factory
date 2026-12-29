@@ -2,8 +2,8 @@
 
 Turns an approved storyboard into a finished vertical explainer video, with no one at the keyboard:
 a cloned voice, animated brand scenes and music (no burned-in captions), built on free GitHub machines.
-Finished videos go to Google Drive, then to YouTube (private upload with captions and a publish
-time) and Instagram (a Reel posted by a daily timer).
+Finished videos go to Google Drive, then, after the owner's yes, to YouTube (public upload) and Instagram (a Reel),
+posted by the scheduler.
 
 This repository holds only the factory's design and code. Scripts, voice samples, music and videos
 live in a separate private repository and in Drive, and the run logs show only video numbers,
@@ -47,3 +47,11 @@ the build; all three rules below are enforced in the code.
 
 The script rules that go with these targets are in the private content repository's
 `content/SCRIPT-RULES.md`.
+
+## Workflow rules for every video
+
+- **The owner is told the moment a built video lands in Drive** (Ready folder), so he can watch it straight
+  away. Every build must report this as soon as the video is in Drive, not later. (Rule of 29 December 2026; the
+  free notifier that will do this without a helper is still being designed.)
+- A video is posted only after the owner's yes to the video and its exact post text; the scheduler then posts it
+  to YouTube (public) and Instagram, checking every 20 minutes, at least 30 minutes apart, 8 AM to 11 PM India time.
