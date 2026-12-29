@@ -118,6 +118,9 @@ def fetch_voice() -> Path:
 
 
 # ----------------------------------------------------------------------------- build
+MAX_LENGTH_SEC = 57   # the owner's rule (29 Dec 2026): every video is at most 57 seconds, from the very first frame
+
+
 def build(vid: str, voice: str | None, draft: bool) -> None:
     say(f"Building video {vid}")
     src = content_dir() / "videos" / vid
@@ -172,6 +175,17 @@ def build(vid: str, voice: str | None, draft: bool) -> None:
         g.drive_upload(Path(logs), folder, "build-logs.zip", "application/zip")
     final = vdir / "final" / ("draft_vertical.mp4" if draft else "final_vertical.mp4")
     checks = quality_checks(vdir, final)
+    if not draft and checks.get("length_sec") and float(checks["length_sec"]) > MAX_LENGTH_SEC:
+        # The owner's rule (29 Dec 2026): every video is at most 57 seconds. A longer one is not saved to Ready,
+        # so it can't be approved or posted; the checks and contact sheet go to Drive to show what ran long.
+        sheet = vdir / "final" / "contact_sheet.png"
+        if sheet.exists():
+            g.drive_upload(sheet, folder, "contact_sheet.png", "image/png")
+        (LOGS / "checks.json").write_text(json.dumps(checks, indent=1), encoding="utf-8")
+        g.drive_upload(LOGS / "checks.json", folder, "checks.json", "application/json")
+        tracker.record(vid, "built", "failed", f"{checks['length_sec']} s, over the {MAX_LENGTH_SEC} s limit", say=say)
+        raise SystemExit(f"Video {vid} runs {checks['length_sec']} s, over the {MAX_LENGTH_SEC}-second limit. "
+                         "It was not saved to Ready. Shorten the script and build again.")
     g.drive_upload(final, folder, f"{vid}.mp4", "video/mp4")
     insta = vdir / "final" / "instagram_vertical.mp4"
     if two_versions and insta.exists():

@@ -3,12 +3,12 @@ pipeline/qc.py - my own check of a finished preview or final before the owner se
 
 Measures what it can and writes <video>/work/qc_report.md, plus contact sheets (a frame every 2 s)
 that I then look at myself:
-  - length under the limit (default 120 s) and loudness near -14 LUFS
+  - length under the limit (default 57 s) and loudness near -14 LUFS
   - subtitles: none left under a card or slide; no line holding two sentences
   - music: silent where music.json says stop, louder after each drop
   - the cover is the first frame
 
-Usage: .venv\Scripts\python.exe pipeline\qc.py videos\003-slug [--final] [--limit 120]
+Usage: .venv\Scripts\python.exe pipeline\qc.py videos\003-slug [--final] [--limit 57]
 """
 from __future__ import annotations
 
@@ -74,7 +74,7 @@ def main() -> None:
     ap = argparse.ArgumentParser(description="Check a preview or final before showing it.")
     ap.add_argument("video")
     ap.add_argument("--final", action="store_true")
-    ap.add_argument("--limit", type=float, default=120.0)
+    ap.add_argument("--limit", type=float, default=57.0)
     a = ap.parse_args()
     vdir = video_dir(a.video)
     work = vdir / "work"

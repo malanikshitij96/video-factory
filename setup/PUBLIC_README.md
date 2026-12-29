@@ -23,7 +23,9 @@ faster-whisper, FFmpeg). Fonts: Plus Jakarta Sans (SIL Open Font License).
 Instructions for the next videos built; videos already posted stay as they are. These are targets for
 the build, not yet code: the scene templates and code are unchanged until the screen changes are approved.
 
-- **Length:** 45 to 60 seconds per video (about 150 spoken words), replacing the earlier "under 2 minutes".
+- **Length:** at most 57 seconds per video, counted from the very first frame (about 140 spoken words), planned
+  that way from the first draft of the script. The build checks the finished video and stops, without saving it to
+  Ready, if it runs over 57 seconds.
 - **First frame:** the hook question at full size from the very first frame. No cover flash (the 0.3 to
   0.5 second title cover is dropped for upcoming videos).
 - **Movement:** a new screen or a visible movement on screen every 2 to 3 seconds; no screen sits still longer.
