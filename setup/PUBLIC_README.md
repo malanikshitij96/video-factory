@@ -43,9 +43,10 @@ The script rules that go with these targets are in the private content repositor
 ## Workflow rules for every video
 
 - **Module order overrides every other posting rule:** videos are posted strictly in module order, never in the
-  order they become ready or approved. A video waits until every earlier video of its module is posted (3.8 waits
-  for 3.1 to 3.7, even ones not yet built), and until every earlier video of any module that has a script in the
-  factory is posted. The scheduler enforces this and logs what a waiting video is waiting for.
+  order they become ready or approved. The order comes from the master video list, `content/VIDEO-LIST.md` in the
+  private content repository: a video waits until every earlier listed video is posted (3.8 waits for 3.1 to 3.7,
+  4.1 for 3.8), even ones not yet built. A video marked "dropped" in the list is skipped, so it never blocks the
+  ones after it. The scheduler enforces this and logs what a waiting video is waiting for.
 - **The owner is told the moment a built video lands in Drive** (Ready folder), so he can watch it straight
   away. Every build must report this as soon as the video is in Drive, not later. (Rule of 29 December 2026; the
   free notifier that will do this without a helper is still being designed.)
