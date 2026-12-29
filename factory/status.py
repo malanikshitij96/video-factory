@@ -79,7 +79,18 @@ def latest() -> dict[tuple[str, str], tuple[str, str]]:
 
 
 def record(video: str, step: str, result: str = "done", note: str = "", say=print) -> bool:
-    """Add one line to the status file. Never raises; returns True if the line was saved."""
+    """Add one line to the status file, and the matching alert for the alerts website (factory/alerts.py).
+    Never raises; returns True if the tracker line was saved."""
+    saved = _record(video, step, result, note, say)
+    try:
+        from factory import alerts
+        alerts.from_step(video, step, result, note, say=say)
+    except Exception as e:  # noqa: BLE001 - an alert must never stop the factory
+        say(f"  alert: not saved ({type(e).__name__})")
+    return saved
+
+
+def _record(video: str, step: str, result: str, note: str, say) -> bool:
     repo, token, branch, path = _cfg()
     if not (repo and token):
         say("  tracker: not recorded (no STATUS_REPO or STATUS_TOKEN)")

@@ -71,6 +71,9 @@ jobs:
           uv pip install -q -p .venv/bin/python -r factory/requirements-render.txt
       - name: Build
         run: .venv/bin/python -m factory.run build "$VIDEO" --voice "$VOICE" $DRAFT
+      - name: Alert if the build stopped before it could report
+        if: ${{ failure() && !inputs.draft }}
+        run: python3 -m factory.alerts add build_failed "$VIDEO" "The build of this video stopped with an error. The GitHub run shows where." || true
       - name: Refresh the tracker page (the scheduler is not started from here)
         if: ${{ always() && !inputs.draft }}
         env:

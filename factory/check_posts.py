@@ -181,6 +181,11 @@ def main(out: str, page: str | None = None) -> None:
     doc = {"checked_at": dt.datetime.now(IST).strftime("%Y-%m-%d %H:%M"), "time_zone": "India (IST)",
            "steps": STEPS, "videos": videos, "errors": errors}
     Path(out).write_text(json.dumps(doc, ensure_ascii=False, indent=1), encoding="utf-8")
+    if page and errors:  # a problem found by the check goes to the alerts website, at most once in 12 hours
+        from factory import alerts
+        from factory.status_page import plain_error
+        for e in errors:
+            alerts.add("problem", "", plain_error(e), dedupe_hours=12, say=lambda m: None)
     if page:  # the tracker page: private repository only, never printed here
         try:
             from factory.status_page import build
