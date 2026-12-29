@@ -2254,3 +2254,194 @@ def job_ladder(scene, gap_label: str = "How much more", joined: bool = False, la
             scene.wait(t - now(scene))
         scene.play(LaggedStart(*[FadeIn(g) for g in gaps], lag_ratio=0.4), run_time=0.8)
     scene.pad_to(duration)
+
+
+# ----------------------------------------------------------------------------- Module 3.5 screens (29 Dec 2026)
+def _wait_cue(scene, word, words):
+    """Wait until the voice says `word` (matched after the scene's earlier cues), if it is still to come."""
+    t = (_cue_times([word], words) or [None])[0] if word else None
+    if t is not None and t - now(scene) > 1 / 30:
+        scene.wait(t - now(scene))
+
+
+def hook_rise(scene, question: str, rise_label: str, still_label: str, rise_cue: str | None = None,
+              light_cue: str | None = None, words: list | None = None, duration: float | None = None):
+    """An opening hook: the question in a card, full size from the first frame. Under it, an arrow marked
+    rise_label rises (as the voice says rise_cue) while a box marked still_label stays level beside it; the
+    box lights amber as the voice says light_cue."""
+    w = wrap(question, 15)
+    lines = w.split("\n")
+    if len(lines) <= 2 and (len(lines) == 1 or " " in lines[-1]):
+        q = txt(w, size=HEAD_SIZE, weight=ULTRABOLD, line_spacing=0.9)
+    else:
+        q = txt(wrap(question, 20), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9)
+    card = panel(CONTENT_W, q.height + 1.0, stroke=AMBER)
+    qg = VGroup(card, q.move_to(card))
+    half = CONTENT_W / 2 - 0.2
+    st = txt(_wrap_to(still_label, half - 0.7, BODY_SIZE, BOLD), size=BODY_SIZE, weight=BOLD, line_spacing=0.9)
+    box = panel(half, st.height + 0.8, stroke=BORDER)
+    still = VGroup(box, st.move_to(box))
+    base_y = 0.0
+    arrow = Arrow([0, 0, 0], [0, 2.6, 0], buff=0, color=GREEN, stroke_width=12, max_tip_length_to_length_ratio=0.18)
+    rl = txt(rise_label, size=BODY_SIZE, color=GREEN, weight=ULTRABOLD)
+    rise = VGroup(arrow, rl)
+    rl.next_to(arrow, DOWN, buff=0.25)
+    rise.move_to([-CONTENT_W / 4, base_y, 0])
+    still.move_to([CONTENT_W / 4, 0, 0]).align_to(arrow, DOWN)
+    lower = VGroup(rise, still)
+    g = VGroup(qg, lower).arrange(DOWN, buff=0.8)
+    rise.set_x(-CONTENT_W / 4)
+    still.set_x(CONTENT_W / 4).align_to(arrow, DOWN)
+    g.set_x(0)
+    centre_y(g)
+    scene.add(qg)
+    _wait_cue(scene, rise_cue, words)
+    scene.play(GrowArrow(arrow), FadeIn(rl, shift=UP * 0.2), FadeIn(still), run_time=0.9)
+    if light_cue:
+        _wait_cue(scene, light_cue, words)
+        scene.play(box.animate.set_stroke(AMBER, width=5), st.animate.set_color(AMBER), run_time=0.4)
+    scene.pad_to(duration)
+
+
+def split_tree(scene, top: str, parts: list, cues: list | None = None, words: list | None = None,
+               lit: int | None = None, lit_cue: str | None = None, top_light: list | None = None,
+               duration: float | None = None):
+    """One thing split into its parts (10. Breakup, for words, not money): a card on top, and under it one card for
+    each part, joined to it by a line, each appearing as the voice says its cue word. top_light = [phrase, cue]:
+    a phrase of the top card turns amber on its cue. lit (from 1) with lit_cue: that part lights amber and the
+    others dim, as the voice says lit_cue."""
+    tt = txt(_wrap_to(top, CONTENT_W - 0.8, BODY_SIZE, ULTRABOLD), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9)
+    topc = VGroup(panel(CONTENT_W, tt.height + 0.8, stroke=INDIGO), tt)
+    tt.move_to(topc[0])
+    indent = 0.9
+    kids = VGroup()
+    for p in parts:
+        t = txt(_wrap_to(p, CONTENT_W - indent - 0.8, BODY_SIZE, BOLD), size=BODY_SIZE, weight=BOLD, line_spacing=0.9)
+        b = panel(CONTENT_W - indent, t.height + 0.55, stroke=TEAL)
+        t.move_to(b).align_to(b, LEFT).shift(RIGHT * 0.35)
+        kids.add(VGroup(b, t))
+    kids.arrange(DOWN, buff=0.3)
+    group = VGroup(topc, kids).arrange(DOWN, buff=0.45)
+    kids.align_to(topc, RIGHT)
+    group.set_x(0)
+    centre_y(group)
+    spine_x = topc[0].get_left()[0] + indent / 2
+    spine = Line([spine_x, topc[0].get_bottom()[1], 0], [spine_x, kids[-1].get_center()[1], 0], color=MUTED, stroke_width=5)
+    ticks = [Line([spine_x, k.get_center()[1], 0], [k[0].get_left()[0], k.get_center()[1], 0], color=MUTED, stroke_width=5)
+             for k in kids]
+    scene.play(FadeIn(topc, shift=DOWN * 0.2), run_time=0.5)
+    times = _cue_times(cues, words) if cues else None
+    if top_light:
+        phrase, cue_word = top_light
+        key = "".join(phrase.split())
+        flat = "".join(tt.text.split())
+        i = flat.lower().find(key.lower())
+        if i < 0:
+            raise ValueError(f"split_tree: '{phrase}' is not in the top card")
+        _wait_cue(scene, cue_word, words)
+        scene.play(VGroup(*tt.submobjects[i:i + len(key)]).animate.set_color(AMBER), run_time=0.3)
+    seg_from = topc[0].get_bottom()[1]
+    for k, kid in enumerate(kids):
+        t = times[k] if times else None
+        if t is not None and t - now(scene) > 1 / 30:
+            scene.wait(t - now(scene))
+        seg = Line([spine_x, seg_from, 0], [spine_x, kid.get_center()[1], 0], color=MUTED, stroke_width=5)
+        seg_from = kid.get_center()[1]
+        scene.play(Create(seg), Create(ticks[k]), FadeIn(kid, shift=RIGHT * 0.2), run_time=0.4)
+    if lit:
+        _wait_cue(scene, lit_cue, words)
+        k = lit - 1
+        others = [kids[i] for i in range(len(kids)) if i != k]
+        scene.play(kids[k][0].animate.set_stroke(AMBER, width=5), kids[k][1].animate.set_color(AMBER),
+                   *[o[1].animate.set_opacity(0.35) for o in others],
+                   *[o[0].animate.set_stroke(opacity=0.35) for o in others], run_time=0.4)
+    scene.pad_to(duration)
+
+
+def degree_scale(scene, heading: str, count: int, lit: int, label: str, note: str, step_cue: str | None = None,
+                 note_cue: str | None = None, words: list | None = None, duration: float | None = None):
+    """A factor's degrees as numbered steps rising left to right (1 lowest). As the voice says step_cue, the light
+    climbs the steps from 1 and stops on `lit`; as it says note_cue, the label (e.g. "Degree 3 of 5:") and the
+    note under it appear. The same layout serves every factor; only the heading, count, lit step and note change."""
+    h = txt(_wrap_to(heading, CONTENT_W, BODY_SIZE, ULTRABOLD), size=BODY_SIZE, weight=ULTRABOLD, line_spacing=0.9)
+    w, gap, rise_h, base_h = 1.3, 0.25, 0.38, 0.95
+    steps_ = VGroup()
+    for i in range(1, count + 1):
+        b = Rectangle(width=w, height=base_h + rise_h * (i - 1), fill_color=SURFACE, fill_opacity=1, stroke_color=BORDER,
+                      stroke_width=4)
+        n = txt(str(i), size=BODY_SIZE, color=MUTED, weight=ULTRABOLD)
+        steps_.add(VGroup(b, n))
+    steps_.arrange(RIGHT, buff=gap, aligned_edge=DOWN)
+    for s in steps_:
+        s[1].move_to(s[0].get_top() + DOWN * 0.45)
+    lab = txt(label, size=BODY_SIZE, color=AMBER, weight=ULTRABOLD)
+    nt = txt(_wrap_to(note, CONTENT_W, BODY_SIZE, MEDIUM), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9)
+    below = VGroup(lab, nt).arrange(DOWN, buff=0.2, aligned_edge=LEFT)
+    group = VGroup(h, steps_, below).arrange(DOWN, buff=0.6)
+    h.set_x(0)
+    steps_.set_x(0)
+    below.set_x(0)
+    centre_y(group)
+    scene.play(FadeIn(h, shift=UP * 0.2), LaggedStart(*[FadeIn(s, shift=UP * 0.15) for s in steps_], lag_ratio=0.15),
+               run_time=0.7)
+    _wait_cue(scene, step_cue, words)
+    for i in range(lit):
+        s = steps_[i]
+        anims = [s[0].animate.set_fill(AMBER, opacity=1).set_stroke(AMBER), s[1].animate.set_color(BG)]
+        if i:
+            p = steps_[i - 1]
+            anims += [p[0].animate.set_fill(SURFACE, opacity=1).set_stroke(BORDER), p[1].animate.set_color(MUTED)]
+        scene.play(*anims, run_time=0.3)
+    _wait_cue(scene, note_cue, words)
+    scene.play(FadeIn(lab, shift=UP * 0.15), FadeIn(nt, shift=UP * 0.15), run_time=0.45)
+    scene.pad_to(duration)
+
+
+def score_this(scene, left_title: str, left_line: str, right_title: str, right_line: str, right_cue: str | None = None,
+               tick_cue: str | None = None, words: list | None = None, duration: float | None = None):
+    """6. Two columns, one lit and one dimmed: the left card lit green, its green tick appearing in its top right
+    corner as the voice says tick_cue (what to do); then the right card dimmed, as the voice says right_cue (what
+    is not part of it). Both cards use one heading size and one text size, and their headings wrap to the same
+    number of lines."""
+    card_w = CONTENT_W / 2 - 0.15
+    pad = 0.22
+    room = card_w - 2 * pad
+
+    def head(s, n=None):
+        if n is None:
+            return _wrap_to(s, room, BODY_SIZE, ULTRABOLD)
+        ws = s.split()
+        k = max(1, -(-len(ws) // n))
+        return "\n".join(" ".join(ws[i:i + k]) for i in range(0, len(ws), k))
+
+    lh_s, rh_s = head(left_title), head(right_title)
+    n = max(lh_s.count("\n"), rh_s.count("\n")) + 1
+    if lh_s.count("\n") + 1 < n:
+        lh_s = head(left_title, n)
+    if rh_s.count("\n") + 1 < n:
+        rh_s = head(right_title, n)
+    lh = txt(lh_s, size=BODY_SIZE, color=GREEN, weight=ULTRABOLD, line_spacing=0.9)
+    rh = txt(rh_s, size=BODY_SIZE, color=MUTED, weight=ULTRABOLD, line_spacing=0.9)
+    ll = txt(_wrap_to(left_line, room, BODY_SIZE, BOLD), size=BODY_SIZE, color=GREEN, weight=BOLD, line_spacing=0.9)
+    rl = txt(_wrap_to(right_line, room, BODY_SIZE, MEDIUM), size=BODY_SIZE, weight=MEDIUM, line_spacing=0.9)
+    head_h = max(lh.height, rh.height)
+    box_h = 0.45 + head_h + 0.45 + max(ll.height, rl.height) + 0.5
+    cols = VGroup()
+    for hd, body, col in ((lh, ll, GREEN), (rh, rl, BORDER)):
+        box = panel(card_w, box_h, stroke=col)
+        if col == GREEN:
+            box.set_stroke(width=5)
+        hd.move_to(box.get_corner(UL) + RIGHT * pad + DOWN * 0.45, aligned_edge=UL)
+        body.move_to(box.get_corner(UL) + RIGHT * pad + DOWN * (0.9 + head_h), aligned_edge=UL)
+        cols.add(VGroup(box, hd, body))
+    cols.arrange(RIGHT, buff=0.3, aligned_edge=UP).set_x(0)
+    centre_y(cols)
+    tick = _icon("ok", 0.6).move_to(cols[0][0].get_corner(UR) + LEFT * 0.55 + DOWN * 0.55)
+    scene.play(FadeIn(cols[0], shift=RIGHT * 0.3), run_time=0.5)
+    _wait_cue(scene, tick_cue, words)
+    scene.play(FadeIn(tick, scale=0.6), run_time=0.3)
+    _wait_cue(scene, right_cue, words)
+    cols[1][1].set_opacity(0.5)
+    cols[1][2].set_opacity(0.5)
+    scene.play(FadeIn(cols[1], shift=LEFT * 0.3), run_time=0.5)
+    scene.pad_to(duration)
