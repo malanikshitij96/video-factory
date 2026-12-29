@@ -102,7 +102,7 @@ def scene_source(scene: dict, first: bool = False) -> str:
             for k, v in content.items() if k != "unit"]
     if t == "bar_chart" and content.get("unit") == "lakh":
         args.append("fmt=lakh")
-    if any(k == "cue" or k == "cues" or k.endswith("_cue") or k.endswith("_cues") for k in content):
+    if any(k in ("cue", "cues", "lights") or k.endswith("_cue") or k.endswith("_cues") for k in content):
         args.append(f"words=W[{scene['id']!r}]")
     args.append(f"duration=D[{scene['id']!r}]")
     tag = scene.get("tag")
