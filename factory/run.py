@@ -555,7 +555,7 @@ def post_instagram() -> None:
 
 # ----------------------------------------------------------------------------- scheduled posting
 POST_WINDOW_IST = (8, 23)    # a post may start from 8 AM up to (not after) 11 PM India time
-POST_GAP_MINUTES = 30        # at least this long between two posts (owner's choice, 29 Dec 2026)
+POST_GAP_MINUTES = 90        # at least this long between two posts (owner's choice, 31 Dec 2026; was 30)
 POST_TEXT_FIELDS = ("youtube_title", "youtube_description", "tags", "instagram_caption")
 
 
@@ -659,7 +659,7 @@ def earlier_unposted(m: str | None, posted: set, master: tuple[set, set] | None)
 
 
 def post_next(dry: bool = False) -> None:
-    """Runs every hour. Inside the posting window, and when at least 30 minutes have passed since the last post,
+    """Runs once an hour. Inside the posting window, and when at least 90 minutes have passed since the last post,
     the oldest built video not yet posted goes to YouTube and Instagram, then to Posted. A video counts as
     ready only once it is built and the owner has said yes to posting it ("approved_to_post": true in its
 publish.json, set after his yes in chat). If none is ready, nothing happens.

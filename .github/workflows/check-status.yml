@@ -12,7 +12,8 @@ on:
         type: boolean
         default: true
   schedule:
-    - cron: "13,43 * * * *"    # twice an hour, away from the busy top of the hour: GitHub drops some scheduled runs
+    - cron: "13 * * * *"    # twice an hour, away from the busy top of the hour: GitHub drops some scheduled runs
+    - cron: "43 * * * *"    # this run also starts the scheduler: one posting check an hour (owner's choice, 31 Dec 2026)
 permissions:
   contents: read
 concurrency:
@@ -48,11 +49,11 @@ jobs:
           PRIVATE_REPO: ${{ vars.CONTENT_REPO }}
         run: bash factory/save_status.sh
 
-  # Then start the scheduler, so posting runs every hour without an outside timer. It waits for this check to
-  # finish (same "posting" group). The scheduler itself decides whether anything may post now.
+  # Then start the scheduler, once an hour (the :43 UTC run, or a run started by hand), so posting runs without an
+  # outside timer. It waits for this check to finish (same "posting" group). The scheduler decides whether anything may post now.
   start-scheduler:
     needs: check
-    if: ${{ always() && inputs.start_scheduler != false }}
+    if: ${{ always() && ((github.event_name == 'workflow_dispatch' && inputs.start_scheduler != false) || github.event.schedule == '43 * * * *') }}
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:

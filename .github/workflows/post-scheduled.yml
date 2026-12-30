@@ -1,10 +1,9 @@
-# Started every hour by the hourly status check (check-status.yml), right after it finishes, and by GitHub's own
-# timer as a backup (GitHub skips many timer runs). Each run checks three times, 20 minutes apart, fetching the
-# owner's latest approvals each time, so an approved video waits at most about 20 minutes.
-# Inside 8 AM to 11 PM India time, and when at least 30 minutes
-# have passed since the last post, the oldest approved video not yet posted goes to YouTube and Instagram.
-# If nothing is ready, nothing happens. After each pass the tracker page is refreshed. Plain code on GitHub's free runners: no AI is used.
-# GitHub's clock is UTC (India minus 5:30) and it can start a scheduled run a few minutes late.
+# Started once an hour by the hourly status check (check-status.yml, its :43 UTC run), right after it finishes.
+# Each run checks once, fetching the owner's latest approvals (owner's choice, 31 Dec 2026: one check an hour).
+# Inside 8 AM to 11 PM India time, and when at least 90 minutes have passed since the last post, the oldest approved
+# video not yet posted goes to YouTube and Instagram. With one check an hour, posts land about 2 hours apart.
+# If nothing is ready, nothing happens. After the check the tracker page is refreshed. Plain code on GitHub's free runners: no AI is used.
+# GitHub's clock is UTC (India minus 5:30) and it can start a run a few minutes late, or drop a timer run.
 name: Post next video
 on:
   workflow_dispatch:
@@ -13,8 +12,6 @@ on:
         description: "Test run: report what would be posted, post nothing"
         type: boolean
         default: false
-  schedule:
-    - cron: "35 * * * *"    # every hour at :35 UTC = :05 India time
 permissions:
   contents: read
 concurrency:
@@ -34,7 +31,7 @@ jobs:
       GOOGLE_REFRESH_TOKEN: ${{ secrets.GOOGLE_REFRESH_TOKEN }}
       IG_USER_ID: ${{ secrets.IG_USER_ID }}
       IG_ACCESS_TOKEN: ${{ secrets.IG_ACCESS_TOKEN }}
-      # The tracker page is refreshed after every pass, so it is never more than about 20 minutes old.
+      # The tracker page is refreshed after every check.
       WRITE_TOKEN: ${{ secrets.STATUS_TOKEN }}
       PRIVATE_REPO: ${{ vars.CONTENT_REPO }}
     steps:
@@ -49,16 +46,11 @@ jobs:
       - uses: actions/setup-python@v5
         with: {python-version: "3.12"}
       - run: pip install -q requests
-      - name: Check now, then again after 20 and 40 minutes (a test run checks once)
+      - name: Check once (a test run posts nothing)
         env:
           DRY: ${{ inputs.dry && '--dry' || '' }}
         run: |
-          passes=3; [ -n "$DRY" ] && passes=1
-          for i in $(seq 1 $passes); do
-            git -C private pull -q --ff-only || echo "Couldn't fetch the latest approvals; using the last copy"
-            echo "Check $i of $passes"
-            python -m factory.run post-next $DRY
-            [ -z "$DRY" ] && { bash factory/save_status.sh || echo "Tracker page not refreshed this pass"; }
-            [ "$i" -lt "$passes" ] && sleep 1200
-          done
+          git -C private pull -q --ff-only || echo "Couldn't fetch the latest approvals; using the last copy"
+          python -m factory.run post-next $DRY
+          [ -z "$DRY" ] && { bash factory/save_status.sh || echo "Tracker page not refreshed this check"; }
           true
