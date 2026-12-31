@@ -59,4 +59,4 @@ The script rules that go with these targets are in the private content repositor
   away. Every build must report this as soon as the video is in Drive, not later. (Rule of 29 December 2026; the
   free notifier that will do this without a helper is still being designed.)
 - A video is posted only after the owner's yes to the video and its exact post text; the scheduler then posts it
-  to YouTube (public) and Instagram, checking once an hour, at least 90 minutes apart (so about 2 hours apart), 8 AM to 11 PM India time.
+  to YouTube (public) and Instagram, checking once an hour at about half past (started by the cron-job.org timer), at least 90 minutes apart (so about 2 hours apart), 8 AM to 11 PM India time.

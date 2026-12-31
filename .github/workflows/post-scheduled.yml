@@ -1,9 +1,10 @@
-# Started once an hour by the hourly status check (check-status.yml, its :43 UTC run), right after it finishes.
+# Started once an hour by the hourly status check (check-status.yml), right after the run that the owner's
+# cron-job.org timer starts at :01 UTC (:31 India time). GitHub's own timer never starts it.
 # Each run checks once, fetching the owner's latest approvals (owner's choice, 31 Dec 2026: one check an hour).
 # Inside 8 AM to 11 PM India time, and when at least 90 minutes have passed since the last post, the oldest approved
 # video not yet posted goes to YouTube and Instagram. With one check an hour, posts land about 2 hours apart.
 # If nothing is ready, nothing happens. After the check the tracker page is refreshed. Plain code on GitHub's free runners: no AI is used.
-# GitHub's clock is UTC (India minus 5:30) and it can start a run a few minutes late, or drop a timer run.
+# GitHub's clock is UTC (India minus 5:30).
 name: Post next video
 on:
   workflow_dispatch:
